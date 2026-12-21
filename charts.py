@@ -1,0 +1,2347 @@
+"""
+charts.py
+---------
+Chart-building functions shared by the CLI (main.py, matplotlib)
+and the web app (app.py, interactive Plotly).
+"""
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import plotly.graph_objects as go
+import f1_api
+
+
+# --- CLI (matplotlib) ---
+def build_driver_standings_fig(season: int, top: int = 8) -> plt.Figure:
+    standings = f1_api.get_driver_standings(season)[:top]
+    names = [f"{s['Driver']['givenName'][0]}. {s['Driver']['familyName']}" for s in standings]
+    points = [float(s["points"]) for s in standings]
+    colors = plt.cm.viridis_r([i / max(len(names), 1) for i in range(len(names))])
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    bars = ax.barh(names, points, color=colors)
+    ax.invert_yaxis()
+    ax.set_xlabel("Points")
+    ax.set_title(f"{season} Driver Standings (Top {top})")
+    ax.bar_label(bars, fmt="%.0f", padding=3)
+    fig.tight_layout()
+    return fig
+
+
+def build_points_progression_fig(season: int, top: int = 8) -> plt.Figure:
+    race_labels, progression = f1_api.get_driver_points_progression(season)
+    final_points = {code: values[-1] for code, values in progression.items()}
+    top_drivers = sorted(final_points, key=final_points.get, reverse=True)[:top]
+    return _build_progression_fig(
+        race_labels, progression, top_drivers, f"{season} Points Progression (Top {top} Drivers)"
+    )
+
+
+def build_comparison_fig(season: int, driver_codes: list[str]) -> plt.Figure:
+    race_labels, progression = f1_api.get_driver_points_progression(season)
+    valid_codes = [c for c in driver_codes if c in progression]
+    title = f"{season} Comparison: " + " vs ".join(valid_codes) if valid_codes else f"{season} Comparison"
+    return _build_progression_fig(race_labels, progression, valid_codes, title)
+
+
+def _build_progression_fig(race_labels, progression, codes, title) -> plt.Figure:
+    fig, ax = plt.subplots(figsize=(10, 6))
+    x = range(1, len(race_labels) + 1)
+    for code in codes:
+        ax.plot(x, progression[code], marker="o", markersize=3, linewidth=2, label=code)
+    ax.set_xlabel("Race (Round)")
+    ax.set_ylabel("Cumulative Points")
+    ax.set_title(title)
+    ax.legend(loc="upper left", ncol=2)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
+
+
+def build_constructor_standings_fig(season: int) -> plt.Figure:
+    standings = f1_api.get_constructor_standings(season)
+    names = [s["Constructor"]["name"] for s in standings]
+    points = [float(s["points"]) for s in standings]
+    fig, ax = plt.subplots(figsize=(8, 8))
+    ax.pie(points, labels=names, autopct="%1.1f%%", startangle=90, pctdistance=0.8)
+    ax.set_title(f"{season} Constructor Points Share")
+    fig.tight_layout()
+    return fig
+
+
+# --- Shared Plotly Theme Helper ---
+def _apply_plotly_theme(fig: go.Figure, theme: dict, title: str) -> None:
+    is_light = theme["bg"].upper() in ("#FFFFFF", "#FFF")
+    fig.update_layout(
+        template="plotly_white" if is_light else "plotly_dark",
+        title=dict(text=title, font=dict(color=theme["text"])),
+        paper_bgcolor=theme["bg"],
+        plot_bgcolor=theme["card_bg"],
+        font=dict(color=theme["text"]),
+        legend=dict(font=dict(color=theme["text"])),
+        margin=dict(l=20, r=20, t=50, b=20),
+    )
+    fig.update_xaxes(
+        gridcolor=theme["border"],
+        tickfont=dict(color=theme["text"]),
+        title_font=dict(color=theme["text"]),
+    )
+    fig.update_yaxes(
+        gridcolor=theme["border"],
+        tickfont=dict(color=theme["text"]),
+        title_font=dict(color=theme["text"]),
+    )
+
+
+# --- Web App (Interactive Plotly) ---
+def build_comparison_plotly(season: int, driver_codes: list[str], theme: dict, photo_meta: dict) -> go.Figure:
+    race_labels, progression = f1_api.get_driver_points_progression(season)
+    fig = go.Figure()
+    for code in driver_codes:
+        if code not in progression:
+            continue
+        meta = photo_meta.get(code, {})
+        color = f"#{meta['team_colour']}" if meta.get("team_colour") else None
+        fig.add_trace(
+            go.Scatter(
+                x=race_labels,
+                y=progression[code],
+                mode="lines+markers",
+                name=code,
+                line=dict(width=3, color=color),
+                hovertemplate="<b>%{fullData.name}</b><br>%{x}: %{y:.0f} pts<extra></extra>",
+            )
+        )
+    _apply_plotly_theme(fig, theme, f"{season} Points Progression")
+    fig.update_layout(
+        xaxis_title="Round",
+        yaxis_title="Cumulative Points",
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, font=dict(color=theme["text"])),
+    )
+    return fig
+
+
+TEAM_COLORS = {
+    "Mercedes": "#00D2BE",
+    "Ferrari": "#DC0000",
+    "Red Bull": "#0600EF",
+    "Red Bull Racing": "#0600EF",
+    "McLaren": "#FF8700",
+    "Aston Martin": "#006F62",
+    "Alpine F1 Team": "#0090FF",
+    "Alpine": "#0090FF",
+    "Renault": "#FFF500",
+    "Williams": "#005AFF",
+    "Racing Bulls": "#6692FF",
+    "RB F1 Team": "#6692FF",
+    "AlphaTauri": "#2B4562",
+    "Toro Rosso": "#469BFF",
+    "Haas F1 Team": "#B6BABD",
+    "Sauber": "#52E252",
+    "Alfa Romeo": "#900000",
+    "Force India": "#F596C8",
+    "Racing Point": "#F596C8",
+    "Lotus F1": "#FFB800",
+    "Brawn": "#B8FF00",
+}
+
+
+def build_career_plotly(
+    driver_name: str,
+    career: list[dict],
+    theme: dict,
+    champ_years: set[int] | None = None,
+) -> go.Figure:
+    df = pd.DataFrame(career)
+    champ_years = champ_years or set()
+
+    bar_colors = [TEAM_COLORS.get(t, theme["accent"]) for t in df["team"]]
+    labels = ["🏆" if int(s) in champ_years else "" for s in df["season"]]
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            x=df["season"],
+            y=df["points"],
+            name="Points",
+            marker=dict(color=bar_colors, line=dict(color=theme["bg"], width=0.5)),
+            text=labels,
+            textposition="outside",
+            textfont=dict(size=15),
+            hovertemplate="Season %{x}<br>Team: %{customdata[0]}<br>Points: %{y:.0f}<br>Wins: %{customdata[1]}<extra></extra>",
+            customdata=df[["team", "wins"]].values,
+        )
+    )
+    _apply_plotly_theme(fig, theme, f"{driver_name} — Points per Season")
+    fig.update_layout(
+        xaxis_title="Season",
+        yaxis_title="Championship Points",
+        yaxis=dict(range=[0, max(df["points"].max() * 1.15, 10)]),
+    )
+    fig.update_xaxes(dtick=1)
+    return fig
+
+def build_telemetry_plotly(traces: list[dict], theme: dict) -> go.Figure:
+    """Compares speed (km/h) over normalized lap progress (0-100%) for 1 or 2 drivers."""
+    fig = go.Figure()
+    for t in traces:
+        df = pd.DataFrame(t["data"])
+        if df.empty or "speed" not in df.columns:
+            continue
+        progress = [i / max(len(df) - 1, 1) * 100 for i in range(len(df))]
+        fig.add_trace(
+            go.Scatter(
+                x=progress,
+                y=df["speed"],
+                mode="lines",
+                name=t["label"],
+                line=dict(width=2.5, color=t.get("color")),
+                hovertemplate=f"<b>{t['label']}</b><br>Lap %: %{{x:.1f}}%<br>Speed: %{{y}} km/h<extra></extra>",
+            )
+        )
+    _apply_plotly_theme(fig, theme, "Fastest Lap Speed Trace Comparison")
+    fig.update_layout(
+        xaxis_title="Lap Progress (%)",
+        yaxis_title="Speed (km/h)",
+        hovermode="x unified",
+    )
+    fig.update_xaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
+    fig.update_yaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
+    return fig
+
+
+COMPOUND_COLORS = {
+    "SOFT": "#FF3333",
+    "MEDIUM": "#FFD12E",
+    "HARD": "#EAEAEA",
+    "INTERMEDIATE": "#39B54A",
+    "WET": "#0067AD",
+}
+
+
+def build_stints_plotly(
+    stints: list[dict],
+    drivers_map: dict[int, dict],
+    theme: dict,
+    ordered_driver_nums: list[int] | None = None,) -> go.Figure:
+    """Horizontal bar timeline showing tire compounds, ordered by final race position."""
+    fig = go.Figure()
+    seen_compounds = set()
+    for s in stints:
+        d_num = s["driver_number"]
+        acronym = drivers_map.get(d_num, {}).get("name_acronym", str(d_num))
+        compound = (s.get("compound") or "UNKNOWN").upper()
+        lap_start = s.get("lap_start", 1)
+        lap_end = s.get("lap_end", lap_start)
+        length = max(1, lap_end - lap_start + 1)
+        show_legend = compound not in seen_compounds
+        seen_compounds.add(compound)
+
+        fig.add_trace(
+            go.Bar(
+                y=[acronym],
+                x=[length],
+                base=[lap_start],
+                orientation="h",
+                name=compound,
+                legendgroup=compound,
+                showlegend=show_legend,
+                marker=dict(
+                    color=COMPOUND_COLORS.get(compound, "#888888"),
+                    line=dict(color=theme["bg"], width=1),
+                ),
+                hovertemplate=f"<b>{acronym}</b> — {compound}<br>Laps {lap_start}–{lap_end} ({length} laps)<extra></extra>",
+            )
+        )
+
+    _apply_plotly_theme(fig, theme, "Tire Strategy & Stints (Race Finishing Order)")
+    fig.update_layout(
+        barmode="overlay",
+        xaxis_title="Lap Number",
+        yaxis_title="Driver",
+        height=600,
+    )
+
+    if ordered_driver_nums:
+        ordered_acronyms = [
+            drivers_map[d]["name_acronym"]
+            for d in ordered_driver_nums
+            if d in drivers_map and drivers_map[d].get("name_acronym")
+        ]
+        if ordered_acronyms:
+            fig.update_yaxes(categoryorder="array", categoryarray=list(reversed(ordered_acronyms)))
+
+        fig.update_xaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
+    fig.update_yaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
+    return fig
+
+def make_driver_radar_chart(drivers_stats: list[dict], theme: dict) -> go.Figure:
+    """
+    Creates a normalized Radar (Spider) chart comparing 2+ drivers across key metrics.
+    drivers_stats item example:
+    {
+        "name": "Max Verstappen",
+        "color": "#3671C6",
+        "win_pct": 65.0,
+        "podium_pct": 85.0,
+        "points_per_race": 19.8,
+        "finish_pct": 95.0,
+        "top5_pct": 90.0,
+    }
+    """
+    categories = [
+        "Win Rate (%)",
+        "Podium Rate (%)",
+        "Avg Points / Race",
+        "Finish Rate (%)",
+        "Top 5 Rate (%)",
+    ]
+
+    # Avg Points/Race değerini 0-100 ölçeğine oturtmak için (maks 26 puan baz alındı)
+    fig = go.Figure()
+    for d in drivers_stats:
+        pts_norm = min((d.get("points_per_race", 0) / 26.0) * 100.0, 100.0)
+        values = [
+            d.get("win_pct", 0),
+            d.get("podium_pct", 0),
+            pts_norm,
+            d.get("finish_pct", 0),
+            d.get("top5_pct", 0),
+        ]
+        # Grafiğin kapanması için ilk değeri sona tekrar ekle
+        values_closed = values + [values[0]]
+        cats_closed = categories + [categories[0]]
+
+        fig.add_trace(
+            go.Scatterpolar(
+                r=values_closed,
+                theta=cats_closed,
+                fill="toself",
+                opacity=0.65,
+                name=d["name"],
+                line=dict(color=d.get("color", theme["accent"]), width=2.5),
+                hovertemplate="%{theta}: <b>%{r:.1f}</b><extra>" + d["name"] + "</extra>",
+            )
+        )
+
+    fig.update_layout(
+        polar=dict(
+            bgcolor=theme["card_bg"],
+            radialaxis=dict(
+                visible=True,
+                range=[0, 100],
+                showticklabels=False,
+                gridcolor=theme["border"],
+                linecolor=theme["border"],
+            ),
+            angularaxis=dict(
+                gridcolor=theme["border"],
+                linecolor=theme["border"],
+                tickfont=dict(color=theme["text"], size=12),
+            ),
+        ),
+        showlegend=True,
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=-0.18,
+            xanchor="center",
+            x=0.5,
+            font=dict(color=theme["text"]),
+        ),
+        height=420,
+        margin=dict(l=40, r=40, t=30, b=50),
+        paper_bgcolor=theme["bg"],
+        plot_bgcolor=theme["bg"],
+    )
+    return fig
+
+def build_speed_delta_plotly(traces: list[dict], theme: dict) -> go.Figure:
+    """
+    2 pilotun hız telemetrisini 0-100% tur ilerlemesine hizalayıp
+    hız farkını (Pilot 1 - Pilot 2, km/h) çizer.
+    """
+    if len(traces) < 2:
+        return go.Figure()
+
+    t1, t2 = traces[0], traces[1]
+    s1 = [p.get("speed", 0) for p in t1["data"] if p.get("speed") is not None]
+    s2 = [p.get("speed", 0) for p in t2["data"] if p.get("speed") is not None]
+
+    if len(s1) < 5 or len(s2) < 5:
+        return go.Figure()
+
+    # İki diziyi 200 ortak noktaya (%0 -> %100 tur ilerlemesi) hizala
+    n_pts = 200
+    def resample(arr):
+        m = len(arr)
+        out = []
+        for i in range(n_pts):
+            pos = i * (m - 1) / (n_pts - 1)
+            lo = int(pos)
+            hi = min(lo + 1, m - 1)
+            frac = pos - lo
+            out.append(arr[lo] * (1 - frac) + arr[hi] * frac)
+        return out
+
+    x_pct = [i * 100.0 / (n_pts - 1) for i in range(n_pts)]
+    r1 = resample(s1)
+    r2 = resample(s2)
+    delta = [a - b for a, b in zip(r1, r2)]
+
+    c1 = t1.get("color") or theme["accent"]
+    c2 = t2.get("color") or "#3671C6"
+
+    fig = go.Figure()
+    # Sıfır çizgisi
+    fig.add_hline(y=0, line_dash="dash", line_color=theme["muted"], line_width=1)
+
+    # Pilot 1'in daha hızlı olduğu bölgeler (> 0)
+    fig.add_trace(
+        go.Scatter(
+            x=x_pct,
+            y=[d if d >= 0 else 0 for d in delta],
+            mode="lines",
+            line=dict(color=c1, width=0),
+            fill="tozeroy",
+            name=f"{t1['label']} faster",
+            hoverinfo="skip",
+        )
+    )
+    # Pilot 2'nin daha hızlı olduğu bölgeler (< 0)
+    fig.add_trace(
+        go.Scatter(
+            x=x_pct,
+            y=[d if d <= 0 else 0 for d in delta],
+            mode="lines",
+            line=dict(color=c2, width=0),
+            fill="tozeroy",
+            name=f"{t2['label']} faster",
+            hoverinfo="skip",
+        )
+    )
+    # Ana fark çizgisi (hover için)
+    fig.add_trace(
+        go.Scatter(
+            x=x_pct,
+            y=delta,
+            mode="lines",
+            line=dict(color=theme["text"], width=1.8),
+            showlegend=False,
+            hovertemplate="Lap Progress: <b>%{x:.1f}%</b><br>Speed Delta ("
+            + f"{t1['label']} - {t2['label']}): <b>%{{y:+.1f}} km/h</b><extra></extra>",
+        )
+    )
+
+    fig.update_layout(
+        title=dict(
+            text=f"⚡ Speed Delta: {t1['label']} vs {t2['label']} (km/h)",
+            font=dict(color=theme["text"], size=16),
+        ),
+        height=260,
+        margin=dict(l=20, r=20, t=45, b=20),
+        paper_bgcolor=theme["bg"],
+        plot_bgcolor=theme["bg"],
+        font=dict(color=theme["text"]),
+        xaxis=dict(
+            title=dict(text="Lap Progress (%)", font=dict(color=theme["text"])),
+            tickfont=dict(color=theme["text"]),
+            gridcolor=theme["border"],
+        ),
+        yaxis=dict(
+            title=dict(text="Δ Speed (km/h)", font=dict(color=theme["text"])),
+            tickfont=dict(color=theme["text"]),
+            gridcolor=theme["border"],
+        ),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1,
+            font=dict(color=theme["text"]),
+        ),
+    )
+    return fig
+
+def build_track_dominance_plotly(trace_xy: list[dict], traces: list[dict], theme: dict) -> go.Figure:
+    """
+    Pisti mini-sektörlere bölerek hangi bölgede hangi sürücünün daha hızlı olduğunu
+    sürücü rengiyle çizer; hover'da hız, kümülatif süre ve zaman farkını gösterir.
+    """
+    if len(traces) < 2 or len(trace_xy) < 10:
+        return go.Figure()
+
+    t1, t2 = traces[0], traces[1]
+    s1 = [p.get("speed", 0) for p in t1["data"] if p.get("speed") is not None]
+    s2 = [p.get("speed", 0) for p in t2["data"] if p.get("speed") is not None]
+    xs_raw = [p["x"] for p in trace_xy if p.get("x") is not None and p.get("y") is not None]
+    ys_raw = [p["y"] for p in trace_xy if p.get("x") is not None and p.get("y") is not None]
+
+    if len(s1) < 10 or len(s2) < 10 or len(xs_raw) < 10:
+        return go.Figure()
+
+    n_pts = 240
+    def resample(arr):
+        m = len(arr)
+        out = []
+        for i in range(n_pts):
+            pos = i * (m - 1) / (n_pts - 1)
+            lo = int(pos)
+            hi = min(lo + 1, m - 1)
+            frac = pos - lo
+            out.append(arr[lo] * (1 - frac) + arr[hi] * frac)
+        return out
+
+    x = resample(xs_raw)
+    y = resample(ys_raw)
+    v1 = resample(s1)
+    v2 = resample(s2)
+
+    # Hızla ters orantılı ağırlıklandırma ile kümülatif süre hesabı (toplamı gerçek tur süresine eşit)
+    dur1 = float(t1.get("lap_duration") or 90.0)
+    dur2 = float(t2.get("lap_duration") or 90.0)
+    w1 = [1.0 / max(v, 30.0) for v in v1]
+    w2 = [1.0 / max(v, 30.0) for v in v2]
+    sw1, sw2 = sum(w1), sum(w2)
+
+    cum1, cum2 = [], []
+    acc1 = acc2 = 0.0
+    for a, b in zip(w1, w2):
+        acc1 += (a / sw1) * dur1
+        acc2 += (b / sw2) * dur2
+        cum1.append(acc1)
+        cum2.append(acc2)
+
+    def fmt_t(sec: float) -> str:
+        m = int(sec // 60)
+        s = sec % 60
+        return f"{m}:{s:06.3f}" if m > 0 else f"{s:.3f}s"
+
+    c1 = t1.get("color") or theme["accent"]
+    c2 = t2.get("color") or "#3671C6"
+
+    fig = go.Figure()
+    n_sectors = 24
+    step = n_pts // n_sectors
+    shown1 = shown2 = False
+
+    for sec_idx in range(n_sectors):
+        i0 = sec_idx * step
+        i1 = n_pts - 1 if sec_idx == n_sectors - 1 else (sec_idx + 1) * step
+        avg1 = sum(v1[i0:i1 + 1]) / (i1 - i0 + 1)
+        avg2 = sum(v2[i0:i1 + 1]) / (i1 - i0 + 1)
+
+        p1_faster = avg1 >= avg2
+        seg_color = c1 if p1_faster else c2
+        seg_name = f"{t1['label']} faster" if p1_faster else f"{t2['label']} faster"
+        show_leg = (not shown1) if p1_faster else (not shown2)
+        if p1_faster:
+            shown1 = True
+        else:
+            shown2 = True
+
+        hover_texts = []
+        for k in range(i0, i1 + 1):
+            dt = cum1[k] - cum2[k]
+            leader = t1["label"] if dt <= 0 else t2["label"]
+            hover_texts.append(
+                f"<b>Sector {sec_idx + 1}/{n_sectors}</b> ({k * 100 / (n_pts - 1):.0f}%)<br>"
+                f"{t1['label']}: <b>{v1[k]:.0f} km/h</b> · {fmt_t(cum1[k])}<br>"
+                f"{t2['label']}: <b>{v2[k]:.0f} km/h</b> · {fmt_t(cum2[k])}<br>"
+                f"Time Delta ({t1['label']} - {t2['label']}): <b>{dt:+.3f}s</b> ({leader} ahead)"
+            )
+
+        fig.add_trace(
+            go.Scatter(
+                x=x[i0:i1 + 1],
+                y=y[i0:i1 + 1],
+                mode="lines",
+                name=seg_name,
+                showlegend=show_leg,
+                line=dict(color=seg_color, width=9),
+                text=hover_texts,
+                hovertemplate="%{text}<extra></extra>",
+            )
+        )
+
+    lap1_lbl = f"L{t1.get('lap_number', '?')} ({fmt_t(dur1)})"
+    lap2_lbl = f"L{t2.get('lap_number', '?')} ({fmt_t(dur2)})"
+
+    fig.update_yaxes(scaleanchor="x", scaleratio=1, visible=False)
+    fig.update_xaxes(visible=False)
+    fig.update_layout(
+        title=dict(
+            text=f"🗺️ Track Dominance: {t1['label']} {lap1_lbl} vs {t2['label']} {lap2_lbl}",
+            font=dict(color=theme["text"], size=16),
+        ),
+        height=440,
+        margin=dict(l=15, r=15, t=50, b=15),
+        paper_bgcolor=theme["bg"],
+        plot_bgcolor=theme["bg"],
+        font=dict(color=theme["text"]),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.01,
+            xanchor="right",
+            x=1,
+            font=dict(color=theme["text"]),
+        ),
+    )
+    return fig
+
+def build_track_replay_plotly(
+    d1: dict,
+    theme: dict,
+    d2: dict | None = None,
+    show_heatmap: bool = True,
+    speed_mult: float = 1.0,
+) -> go.Figure:
+    """
+    Kusursuz kesintisiz Hız Isı Haritası, sıfır zıplamalı (float interpolasyonlu)
+    akıcı animasyon, canlı Hız/Vites/DRS HUD'u ve Hayalet Araç.
+    """
+    n_pts = 360
+    n_frames = 240
+
+    def resample(arr, n):
+        m = len(arr)
+        if m == 0:
+            return [0.0] * n
+        if m == 1:
+            return [float(arr[0])] * n
+        out = []
+        for i in range(n):
+            pos = i * (m - 1) / (n - 1)
+            lo = int(pos)
+            hi = min(lo + 1, m - 1)
+            frac = pos - lo
+            out.append(arr[lo] * (1.0 - frac) + arr[hi] * frac)
+        return out
+
+    def resample_nearest(arr, n):
+        m = len(arr)
+        if m == 0:
+            return [0] * n
+        return [arr[min(int(round(i * (m - 1) / (n - 1))), m - 1)] for i in range(n)]
+
+    def interp_at(arr, frac_0_to_1):
+        pos = max(0.0, min(1.0, frac_0_to_1)) * (len(arr) - 1)
+        lo = int(pos)
+        hi = min(lo + 1, len(arr) - 1)
+        f = pos - lo
+        return arr[lo] * (1.0 - f) + arr[hi] * f
+
+    def speed_to_rgb(v, vmin, vmax):
+        t = max(0.0, min(1.0, (v - vmin) / max(vmax - vmin, 1.0)))
+        if t < 0.5:
+            u = t * 2.0
+            r = int(232 + (255 - 232) * u)
+            g = int(30 + (201 - 30) * u)
+            b = int(32 + (6 - 32) * u)
+        else:
+            u = (t - 0.5) * 2.0
+            r = int(255 + (0 - 255) * u)
+            g = int(201 + (210 - 201) * u)
+            b = int(6 + (106 - 6) * u)
+        return f"rgb({r},{g},{b})"
+
+    def prep_driver(d):
+        tx = [p["x"] for p in d["trace"] if p.get("x") is not None and p.get("y") is not None]
+        ty = [p["y"] for p in d["trace"] if p.get("x") is not None and p.get("y") is not None]
+        tel = d.get("telemetry") or []
+        sp = [p.get("speed", 0) or 0 for p in tel]
+        gr = [p.get("n_gear", 0) or 0 for p in tel]
+        drs = [p.get("drs", 0) or 0 for p in tel]
+        thr = [p.get("throttle", 0) or 0 for p in tel]
+        brk = [p.get("brake", 0) or 0 for p in tel]
+        return {
+            "x": resample(tx, n_pts),
+            "y": resample(ty, n_pts),
+            "speed": resample(sp, n_pts) if sp else [0.0] * n_pts,
+            "gear": [int(g) for g in resample_nearest(gr, n_pts)] if gr else [0] * n_pts,
+            "drs": [1 if v >= 10 else 0 for v in resample_nearest(drs, n_pts)] if drs else [0] * n_pts,
+            "throttle": [int(round(t)) for t in resample_nearest(thr, n_pts)] if thr else [0] * n_pts,
+            "brake": [1 if b > 0 else 0 for b in resample_nearest(brk, n_pts)] if brk else [0] * n_pts,
+            "dur": float(d.get("duration") or 90.0),
+            "label": d["label"],
+            "color": d.get("color") or theme["accent"],
+        }
+
+    p1 = prep_driver(d1)
+    p2 = prep_driver(d2) if d2 else None
+    max_dur = max(p1["dur"], p2["dur"]) if p2 else p1["dur"]
+
+    # Döngüyü kapat (son noktayı başa bağla ki S/F'te boşluk kalmasın)
+    x_closed = p1["x"] + [p1["x"][0]]
+    y_closed = p1["y"] + [p1["y"][0]]
+    sp_closed = p1["speed"] + [p1["speed"][0]]
+    n_closed = len(x_closed)
+
+    data_traces = []
+
+    # Alt taban pisti (viraj ek yerlerinde sıfır boşluk garantisi)
+    data_traces.append(
+        go.Scatter(
+            x=x_closed,
+            y=y_closed,
+            mode="lines",
+            line=dict(color=theme["border"], width=11),
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+
+    if show_heatmap and any(p1["speed"]):
+        vmin = 60.0
+        vmax = float(max(max(p1["speed"]), 300))
+        n_seg = 90
+        step = n_closed // n_seg
+        for s_idx in range(n_seg):
+            i0 = s_idx * step
+            # +2 bindirme (overlap) ile ek yerlerindeki tüm çatlakları kapat
+            i1 = n_closed - 1 if s_idx == n_seg - 1 else min((s_idx + 1) * step + 1, n_closed - 1)
+            avg_sp = sum(sp_closed[i0:i1 + 1]) / (i1 - i0 + 1)
+            seg_col = speed_to_rgb(avg_sp, vmin, vmax)
+            data_traces.append(
+                go.Scatter(
+                    x=x_closed[i0:i1 + 1],
+                    y=y_closed[i0:i1 + 1],
+                    mode="lines",
+                    line=dict(color=seg_col, width=10),
+                    hovertemplate=f"Speed: <b>{avg_sp:.0f} km/h</b><extra></extra>",
+                    showlegend=False,
+                )
+            )
+        data_traces.append(
+            go.Scatter(
+                x=[p1["x"][0], p1["x"][0]],
+                y=[p1["y"][0], p1["y"][0]],
+                mode="markers",
+                marker=dict(
+                    size=0.1,
+                    opacity=0,
+                    color=[vmin, vmax],
+                    colorscale=[[0.0, "rgb(232,30,32)"], [0.5, "rgb(255,201,6)"], [1.0, "rgb(0,210,106)"]],
+                    showscale=True,
+                    colorbar=dict(
+                        title=dict(text="km/h", font=dict(color=theme["text"])),
+                        tickfont=dict(color=theme["text"]),
+                        thickness=12,
+                        len=0.55,
+                    ),
+                ),
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+
+    # Start / Finish işareti
+    data_traces.append(
+        go.Scatter(
+            x=[p1["x"][0]],
+            y=[p1["y"][0]],
+            mode="markers+text",
+            marker=dict(size=11, color=theme["text"], symbol="square"),
+            text=["S/F"],
+            textposition="top center",
+            textfont=dict(color=theme["text"], size=11),
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+
+    min_x, max_x = min(p1["x"]), max(p1["x"])
+    min_y, max_y = min(p1["y"]), max(p1["y"])
+    hud_x = min_x
+    hud_y = max_y + (max_y - min_y) * 0.14
+
+    has_drs = any(p1["drs"]) or (p2 is not None and any(p2["drs"]))
+
+    def fmt_extra(p, idx):
+        if has_drs:
+            return "🟢 DRS" if p["drs"][idx] else "⚪ DRS"
+        if p["brake"][idx]:
+            return "🔴 BRK"
+        return f"🟢 THR {p['throttle'][idx]:3d}%"
+
+    def hud_text(t_sec, f1, f2=None):
+        i1 = min(int(round(f1 * (n_pts - 1))), n_pts - 1)
+        prefix = f"TIME {t_sec:05.2f}s ({speed_mult:g}x) "
+        pad = "&nbsp;" * len(prefix)
+        sp1 = f"{p1['speed'][i1]:3.0f}".replace(" ", "&nbsp;")
+        txt = f"{prefix}| {p1['label']}: {sp1} km/h · G{p1['gear'][i1]} · {fmt_extra(p1, i1)}"
+        if p2 is not None and f2 is not None:
+            i2 = min(int(round(f2 * (n_pts - 1))), n_pts - 1)
+            sp2 = f"{p2['speed'][i2]:3.0f}".replace(" ", "&nbsp;")
+            txt += f"<br>{pad}| {p2['label']}: {sp2} km/h · G{p2['gear'][i2]} · {fmt_extra(p2, i2)}"
+        return txt
+
+    animated_indices = [len(data_traces)]
+    data_traces.append(
+        go.Scatter(
+            x=[hud_x],
+            y=[hud_y],
+            mode="text",
+            text=[hud_text(0.0, 0.0, 0.0 if p2 else None)],
+            textposition="middle right",
+            textfont=dict(color=theme["text"], size=13, family="monospace"),
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+
+    animated_indices.append(len(data_traces))
+    data_traces.append(
+        go.Scatter(
+            x=[p1["x"][0]],
+            y=[p1["y"][0]],
+            mode="markers+text",
+            name=p1["label"],
+            text=[p1["label"]],
+            textposition="top center",
+            textfont=dict(color=theme["text"], size=11),
+            marker=dict(size=16, color=p1["color"], line=dict(color="white", width=2)),
+        )
+    )
+
+    if p2:
+        animated_indices.append(len(data_traces))
+        data_traces.append(
+            go.Scatter(
+                x=[p2["x"][0]],
+                y=[p2["y"][0]],
+                mode="markers+text",
+                name=f"{p2['label']} (Ghost)",
+                text=[p2["label"]],
+                textposition="bottom center",
+                textfont=dict(color=theme["text"], size=11),
+                marker=dict(size=15, color=p2["color"], opacity=0.85, line=dict(color="white", width=2)),
+            )
+        )
+
+    frame_ms = max(16, int((max_dur * 1000.0) / (n_frames - 1) / max(speed_mult, 0.25)))
+
+    frames = []
+    for k in range(n_frames):
+        t_sec = k * max_dur / (n_frames - 1)
+        f1 = min(1.0, t_sec / p1["dur"])
+        f2 = min(1.0, t_sec / p2["dur"]) if p2 else None
+
+        frame_data = [
+            go.Scatter(x=[hud_x], y=[hud_y], text=[hud_text(t_sec, f1, f2)]),
+            go.Scatter(
+                x=[interp_at(x_closed, f1)],
+                y=[interp_at(y_closed, f1)],
+                text=[p1["label"]],
+            ),
+        ]
+        if p2 and f2 is not None:
+            x2_c = p2["x"] + [p2["x"][0]]
+            y2_c = p2["y"] + [p2["y"][0]]
+            frame_data.append(
+                go.Scatter(
+                    x=[interp_at(x2_c, f2)],
+                    y=[interp_at(y2_c, f2)],
+                    text=[p2["label"]],
+                )
+            )
+
+        frames.append(go.Frame(data=frame_data, traces=animated_indices, name=str(k)))
+
+    fig = go.Figure(data=data_traces, frames=frames)
+    fig.update_yaxes(scaleanchor="x", scaleratio=1, visible=False)
+    fig.update_xaxes(visible=False)
+    fig.update_layout(
+        height=640,
+        paper_bgcolor=theme["bg"],
+        plot_bgcolor=theme["bg"],
+        font=dict(color=theme["text"]),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(color=theme["text"])),
+        margin=dict(l=15, r=15, t=40, b=75),
+        updatemenus=[
+            {
+                "type": "buttons",
+                "direction": "left",
+                "showactive": False,
+                "x": 0.01,
+                "y": -0.05,
+                "xanchor": "left",
+                "yanchor": "top",
+                "pad": {"r": 10, "t": 8},
+                "bgcolor": theme["card_bg"],
+                "bordercolor": theme["border"],
+                "font": {"color": theme["text"], "size": 13},
+                "buttons": [
+                    {
+                        "label": "▶  Play",
+                        "method": "animate",
+                        "args": [
+                            None,
+                            {
+                                "frame": {"duration": frame_ms, "redraw": False},
+                                "transition": {"duration": frame_ms, "easing": "linear"},
+                                "fromcurrent": True,
+                            },
+                        ],
+                    },
+                    {
+                        "label": "⏸  Pause",
+                        "method": "animate",
+                        "args": [[None], {"frame": {"duration": 0, "redraw": False}, "mode": "immediate"}],
+                    },
+                ],
+            }
+        ],
+    )
+    return fig
+
+def build_track_replay_html(
+    d1: dict,
+    theme: dict,
+    d2: dict | None = None,
+    show_heatmap: bool = True,
+    speed_mult: float = 1.0,
+) -> str:
+    """
+    60 FPS HTML5 Canvas + Modern Eğimli/Kavisli Gaz & Fren Tüplü Pist Animasyonu.
+    Tüm yıllar (2023-2026) ve Hayalet Araç (Ghost Car) ile tam uyumludur.
+    """
+    import json
+
+    n_pts = 360
+
+    def resample(arr, n):
+        m = len(arr)
+        if m == 0:
+            return [0.0] * n
+        if m == 1:
+            return [float(arr[0])] * n
+        out = []
+        for i in range(n):
+            pos = i * (m - 1) / (n - 1)
+            lo = int(pos)
+            hi = min(lo + 1, m - 1)
+            frac = pos - lo
+            out.append(round(arr[lo] * (1.0 - frac) + arr[hi] * frac, 2))
+        return out
+
+    def resample_nearest(arr, n):
+        m = len(arr)
+        if m == 0:
+            return [0] * n
+        return [int(arr[min(int(round(i * (m - 1) / (n - 1))), m - 1)]) for i in range(n)]
+
+    def prep_driver(d):
+        tx = [p["x"] for p in d["trace"] if p.get("x") is not None and p.get("y") is not None]
+        ty = [p["y"] for p in d["trace"] if p.get("x") is not None and p.get("y") is not None]
+        tel = d.get("telemetry") or []
+        sp = [p.get("speed", 0) or 0 for p in tel]
+        gr = [p.get("n_gear", 0) or 0 for p in tel]
+        drs = [p.get("drs", 0) or 0 for p in tel]
+        thr = [p.get("throttle", 0) or 0 for p in tel]
+        brk_raw = [p.get("brake", 0) or 0 for p in tel]
+        # OpenF1'de brake bazen 0-100, bazen 0/1 veya 0/100 gelir; 0-100 ölçeğine normalize et
+        max_b = max(brk_raw) if brk_raw else 0
+        if 0 < max_b <= 1:
+            brk = [b * 100.0 for b in brk_raw]
+        else:
+            brk = [float(b) for b in brk_raw]
+
+        return {
+            "x": resample(tx, n_pts),
+            "y": resample(ty, n_pts),
+            "speed": resample(sp, n_pts) if sp else [0.0] * n_pts,
+            "gear": resample_nearest(gr, n_pts) if gr else [0] * n_pts,
+            "drs": [1 if v >= 10 else 0 for v in resample_nearest(drs, n_pts)] if drs else [0] * n_pts,
+            "throttle": resample(thr, n_pts) if thr else [0.0] * n_pts,
+            "brake": resample(brk, n_pts) if brk else [0.0] * n_pts,
+            "dur": float(d.get("duration") or 90.0),
+            "label": d["label"],
+            "color": d.get("color") or theme["accent"],
+        }
+
+    p1 = prep_driver(d1)
+    p2 = prep_driver(d2) if d2 else None
+    has_drs = any(p1["drs"]) or (p2 is not None and any(p2["drs"]))
+
+    payload = {
+        "p1": p1,
+        "p2": p2,
+        "showHeatmap": bool(show_heatmap),
+        "speedMult": float(speed_mult),
+        "hasDrs": bool(has_drs),
+        "theme": {
+            "bg": theme["bg"],
+            "cardBg": theme["card_bg"],
+            "text": theme["text"],
+            "border": theme["border"],
+            "accent": theme["accent"],
+        },
+    }
+    data_json = json.dumps(payload)
+
+    return f"""
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{
+    background: {theme["bg"]};
+    color: {theme["text"]};
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+    overflow: hidden;
+    user-select: none;
+  }}
+  .wrap {{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 6px 4px;
+    height: 675px;
+  }}
+  .hud-grid {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    align-items: stretch;
+  }}
+  .driver-card {{
+    flex: 0 1 340px;
+    max-width: 340px;
+    width: 100%;
+    background: {theme["card_bg"]};
+    border: 1px solid {theme["border"]};
+    border-radius: 12px;
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }}
+  .card-top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+  }}
+  .driver-tag {{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }}
+  .dot {{
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    display: inline-block;
+  }}
+  .stats-row {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+  }}
+  .gear-badge {{
+    background: rgba(255,255,255,0.08);
+    border: 1px solid {theme["border"]};
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-weight: 700;
+  }}
+  .drs-badge {{
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    background: rgba(255,255,255,0.08);
+    color: #888;
+    border: 1px solid {theme["border"]};
+    transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+  }}
+  .drs-badge.on {{
+    background: #00d26a;
+    color: #061b0e;
+    border-color: #00ff84;
+    box-shadow: 0 0 10px rgba(0,210,106,0.7);
+  }}
+  .tubes {{
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }}
+  .tube-row {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }}
+  .tube-lbl {{
+    width: 34px;
+    font-size: 11px;
+    font-weight: 800;
+    opacity: 0.85;
+    letter-spacing: 0.5px;
+  }}
+  /* Kavisli ve eğimli modern tüp çerçevesi */
+  .tube-shell {{
+    flex: 1;
+    height: 14px;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    transform: skewX(-18deg);
+    overflow: hidden;
+    position: relative;
+    box-shadow: inset 0 2px 5px rgba(0,0,0,0.65);
+  }}
+  .tube-fill {{
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    will-change: width;
+  }}
+  .tube-fill.thr {{
+    background: linear-gradient(90deg, #00a84f 0%, #00e676 60%, #a6ff00 100%);
+    box-shadow: 0 0 12px rgba(0, 230, 118, 0.75);
+  }}
+  .tube-fill.brk {{
+    background: linear-gradient(90deg, #b71c1c 0%, #ff1744 65%, #ff6e40 100%);
+    box-shadow: 0 0 12px rgba(255, 23, 68, 0.75);
+  }}
+  .tube-pct {{
+    width: 38px;
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    font-weight: 700;
+  }}
+  .canvas-box {{
+    flex: 1;
+    position: relative;
+    min-height: 0;
+  }}
+  canvas {{
+    width: 100%;
+    height: 100%;
+    display: block;
+  }}
+  .controls {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: {theme["card_bg"]};
+    border: 1px solid {theme["border"]};
+    border-radius: 10px;
+    padding: 8px 12px;
+  }}
+  .btn {{
+    background: {theme["accent"]};
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    min-width: 82px;
+  }}
+  .btn.secondary {{
+    background: rgba(255,255,255,0.1);
+    color: {theme["text"]};
+    min-width: auto;
+  }}
+  .btn:hover {{ opacity: 0.9; }}
+  .time-lbl {{
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    font-weight: 700;
+    min-width: 112px;
+  }}
+  input[type="range"] {{
+    flex: 1;
+    accent-color: {theme["accent"]};
+    cursor: pointer;
+  }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hud-grid" id="hudGrid"></div>
+  <div class="canvas-box">
+    <canvas id="trackCanvas"></canvas>
+  </div>
+  <div class="controls">
+    <button class="btn" id="playBtn">▶ Play</button>
+    <button class="btn secondary" id="resetBtn">↺</button>
+    <span class="time-lbl" id="timeLbl">00.00s (1x)</span>
+    <input type="range" id="scrubber" min="0" max="1000" value="0" />
+  </div>
+</div>
+
+<script>
+const CFG = {data_json};
+const p1 = CFG.p1;
+const p2 = CFG.p2;
+const maxDur = p2 ? Math.max(p1.dur, p2.dur) : p1.dur;
+const speedMult = CFG.speedMult || 1.0;
+
+// HUD kartlarını oluştur
+const hudGrid = document.getElementById("hudGrid");
+function createCard(id, drv, isGhost) {{
+  const drsHtml = CFG.hasDrs ? `<span class="drs-badge" id="drs_${{id}}">DRS</span>` : "";
+  const div = document.createElement("div");
+  div.className = "driver-card";
+  div.innerHTML = `
+    <div class="card-top">
+      <div class="driver-tag">
+        <span class="dot" style="background:${{drv.color}}"></span>
+        <span>${{drv.label}}${{isGhost ? " (Ghost)" : ""}}</span>
+      </div>
+      <div class="stats-row">
+        <span id="spd_${{id}}">0 km/h</span>
+        <span class="gear-badge" id="gear_${{id}}">G0</span>
+        ${{drsHtml}}
+      </div>
+    </div>
+    <div class="tubes">
+      <div class="tube-row">
+        <span class="tube-lbl">THR</span>
+        <div class="tube-shell"><div class="tube-fill thr" id="thrBar_${{id}}"></div></div>
+        <span class="tube-pct" id="thrPct_${{id}}">0%</span>
+      </div>
+      <div class="tube-row">
+        <span class="tube-lbl">BRK</span>
+        <div class="tube-shell"><div class="tube-fill brk" id="brkBar_${{id}}"></div></div>
+        <span class="tube-pct" id="brkPct_${{id}}">0%</span>
+      </div>
+    </div>
+  `;
+  hudGrid.appendChild(div);
+}}
+createCard("1", p1, false);
+if (p2) createCard("2", p2, true);
+
+// Canvas & ölçekleme
+const canvas = document.getElementById("trackCanvas");
+const ctx = canvas.getContext("2d");
+let W = 800, H = 450, dpr = window.devicePixelRatio || 1;
+let offCanvas = document.createElement("canvas");
+let offCtx = offCanvas.getContext("2d");
+
+const allX = p2 ? p1.x.concat(p2.x) : p1.x;
+const allY = p2 ? p1.y.concat(p2.y) : p1.y;
+const minX = Math.min(...allX), maxX = Math.max(...allX);
+const minY = Math.min(...allY), maxY = Math.max(...allY);
+const spanX = Math.max(maxX - minX, 1), spanY = Math.max(maxY - minY, 1);
+
+let scale = 1, padX = 0, padY = 0;
+function toScreen(x, y) {{
+  return [
+    padX + (x - minX) * scale,
+    H - (padY + (y - minY) * scale)
+  ];
+}}
+
+function speedColor(v, vmin, vmax) {{
+  const t = Math.max(0, Math.min(1, (v - vmin) / Math.max(vmax - vmin, 1)));
+  let r, g, b;
+  if (t < 0.5) {{
+    const u = t * 2;
+    r = Math.round(232 + (255 - 232) * u);
+    g = Math.round(30 + (201 - 30) * u);
+    b = Math.round(32 + (6 - 32) * u);
+  }} else {{
+    const u = (t - 0.5) * 2;
+    r = Math.round(255 + (0 - 255) * u);
+    g = Math.round(201 + (210 - 201) * u);
+    b = Math.round(6 + (106 - 6) * u);
+  }}
+  return `rgb(${{r}},${{g}},${{b}})`;
+}}
+
+function renderStaticTrack() {{
+  const rect = canvas.getBoundingClientRect();
+  W = Math.max(rect.width, 300);
+  H = Math.max(rect.height, 260);
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  offCanvas.width = W * dpr;
+  offCanvas.height = H * dpr;
+  offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const margin = 36;
+  scale = Math.min((W - margin * 2) / spanX, (H - margin * 2) / spanY);
+  padX = (W - spanX * scale) / 2;
+  padY = (H - spanY * scale) / 2;
+
+  offCtx.clearRect(0, 0, W, H);
+  offCtx.lineCap = "round";
+  offCtx.lineJoin = "round";
+
+  const n = p1.x.length;
+  // Alt taban pisti
+  offCtx.beginPath();
+  for (let i = 0; i <= n; i++) {{
+    const [sx, sy] = toScreen(p1.x[i % n], p1.y[i % n]);
+    if (i === 0) offCtx.moveTo(sx, sy);
+    else offCtx.lineTo(sx, sy);
+  }}
+  offCtx.strokeStyle = CFG.theme.border;
+  offCtx.lineWidth = 12;
+  offCtx.stroke();
+
+  if (CFG.showHeatmap && p1.speed.some(v => v > 0)) {{
+    const vmin = 60;
+    const vmax = Math.max(300, ...p1.speed);
+    for (let i = 0; i < n; i++) {{
+      const [x0, y0] = toScreen(p1.x[i], p1.y[i]);
+      const [x1, y1] = toScreen(p1.x[(i + 1) % n], p1.y[(i + 1) % n]);
+      offCtx.beginPath();
+      offCtx.moveTo(x0, y0);
+      offCtx.lineTo(x1, y1);
+      offCtx.strokeStyle = speedColor(p1.speed[i], vmin, vmax);
+      offCtx.lineWidth = 9;
+      offCtx.stroke();
+    }}
+  }}
+
+  // Start / Finish işareti
+  const [sfx, sfy] = toScreen(p1.x[0], p1.y[0]);
+  offCtx.fillStyle = CFG.theme.text;
+  offCtx.fillRect(sfx - 5, sfy - 5, 10, 10);
+  offCtx.font = "bold 11px monospace";
+  offCtx.textAlign = "center";
+  offCtx.fillText("S/F", sfx, sfy - 10);
+}}
+
+function interp(arr, frac) {{
+  const n = arr.length;
+  const pos = Math.max(0, Math.min(1, frac)) * (n - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.min(lo + 1, n - 1);
+  const f = pos - lo;
+  return arr[lo] * (1 - f) + arr[hi] * f;
+}}
+
+function updateDriverUI(id, drv, frac) {{
+  const spd = interp(drv.speed, frac);
+  const thr = Math.max(0, Math.min(100, interp(drv.throttle, frac)));
+  const brk = Math.max(0, Math.min(100, interp(drv.brake, frac)));
+  const idx = Math.min(drv.gear.length - 1, Math.round(frac * (drv.gear.length - 1)));
+  const gear = drv.gear[idx];
+
+  document.getElementById(`spd_${{id}}`).textContent = `${{Math.round(spd)}} km/h`;
+  document.getElementById(`gear_${{id}}`).textContent = `G${{gear}}`;
+  document.getElementById(`thrBar_${{id}}`).style.width = `${{thr.toFixed(1)}}%`;
+  document.getElementById(`thrPct_${{id}}`).textContent = `${{Math.round(thr)}}%`;
+  document.getElementById(`brkBar_${{id}}`).style.width = `${{brk.toFixed(1)}}%`;
+  document.getElementById(`brkPct_${{id}}`).textContent = `${{Math.round(brk)}}%`;
+
+  if (CFG.hasDrs) {{
+    const el = document.getElementById(`drs_${{id}}`);
+    if (el) el.classList.toggle("on", drv.drs[idx] === 1);
+  }}
+}}
+
+function drawCar(drv, frac, labelOffsetY) {{
+  const x = interp(drv.x, frac);
+  const y = interp(drv.y, frac);
+  const [sx, sy] = toScreen(x, y);
+
+  ctx.beginPath();
+  ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+  ctx.fillStyle = drv.color;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+
+  ctx.font = "bold 11px monospace";
+  ctx.fillStyle = CFG.theme.text;
+  ctx.textAlign = "center";
+  ctx.fillText(drv.label, sx, sy + labelOffsetY);
+}}
+
+// Animasyon döngüsü (60 FPS)
+let playing = false;
+let simTime = 0.0;
+let lastTs = null;
+const playBtn = document.getElementById("playBtn");
+const resetBtn = document.getElementById("resetBtn");
+const scrubber = document.getElementById("scrubber");
+const timeLbl = document.getElementById("timeLbl");
+
+function drawFrame() {{
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(offCanvas, 0, 0, W, H);
+
+  const f1 = Math.min(1, simTime / p1.dur);
+  updateDriverUI("1", p1, f1);
+  drawCar(p1, f1, -13);
+
+  if (p2) {{
+    const f2 = Math.min(1, simTime / p2.dur);
+    updateDriverUI("2", p2, f2);
+    drawCar(p2, f2, 20);
+  }}
+
+  timeLbl.textContent = `${{simTime.toFixed(2).padStart(5, "0")}}s (${{speedMult}}x)`;
+  scrubber.value = Math.round((simTime / maxDur) * 1000);
+}}
+
+function tick(ts) {{
+  if (playing) {{
+    if (lastTs !== null) {{
+      const dt = (ts - lastTs) / 1000.0;
+      simTime += dt * speedMult;
+      if (simTime >= maxDur) {{
+        simTime = maxDur;
+        playing = false;
+        playBtn.textContent = "▶ Play";
+      }}
+    }}
+    lastTs = ts;
+    drawFrame();
+  }} else {{
+    lastTs = null;
+  }}
+  requestAnimationFrame(tick);
+}}
+
+playBtn.addEventListener("click", () => {{
+  if (simTime >= maxDur) simTime = 0;
+  playing = !playing;
+  playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+  lastTs = null;
+}});
+
+resetBtn.addEventListener("click", () => {{
+  playing = false;
+  simTime = 0;
+  playBtn.textContent = "▶ Play";
+  drawFrame();
+}});
+
+scrubber.addEventListener("input", () => {{
+  simTime = (Number(scrubber.value) / 1000) * maxDur;
+  drawFrame();
+}});
+
+window.addEventListener("resize", () => {{
+  renderStaticTrack();
+  drawFrame();
+}});
+
+renderStaticTrack();
+drawFrame();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
+"""
+
+def build_animated_plotly_html(
+    fig: go.Figure,
+    bg_color: str = "#0E1117",
+    text_color: str = "#E6EDF3",
+    duration_ms: int = 750,
+) -> str:
+    """
+    Tüm Plotly grafiklerini (bar, line, radar) 60 FPS animasyonla açar:
+    - Plotly 6+ binary (bdata) dizilerini düz listeye çevirir (Career Stats dahil tüm barlar çalışır).
+    - Grafik gerçekten ekrana girdiğinde 1 kez oynar; aynı sekmede kaydırınca tekrarlamaz.
+    - Sekme değiştirip geri dönünce sıfırlanır ve tekrar oynar.
+    """
+    import json
+
+    def to_plain(obj):
+        if hasattr(obj, "tolist"):
+            return to_plain(obj.tolist())
+        if isinstance(obj, dict):
+            return {k: to_plain(v) for k, v in obj.items()}
+        if isinstance(obj, (list, tuple)):
+            return [to_plain(v) for v in obj]
+        return obj
+
+    fig_dict = to_plain(fig.to_plotly_json())
+
+    # Plotly'nin bdata (binary) kodlamasını düz JSON dizilerine çevir
+    for i, tr in enumerate(fig.data):
+        for attr in ("x", "y", "r"):
+            val = getattr(tr, attr, None)
+            if val is not None:
+                fig_dict["data"][i][attr] = to_plain(val)
+
+    fig_json = json.dumps(fig_dict)
+    height = fig.layout.height or 420
+
+    return f"""
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  html, body {{
+    margin: 0;
+    padding: 0;
+    background: {bg_color};
+    overflow: hidden;
+  }}
+  #chart {{
+    width: 100%;
+    height: {height}px;
+  }}
+</style>
+</head>
+<body>
+<div id="chart"></div>
+<script>
+const figObj = {fig_json};
+const targetData = figObj.data || [];
+const layout = figObj.layout || {{}};
+const textColor = {json.dumps(text_color)};
+
+layout.autosize = true;
+layout.paper_bgcolor = layout.paper_bgcolor || {json.dumps(bg_color)};
+layout.plot_bgcolor = layout.plot_bgcolor || {json.dumps(bg_color)};
+layout.font = Object.assign({{}}, layout.font || {{}}, {{ color: textColor }});
+
+// Eksen başlık çakışmalarını ve Light/Dark tema renklerini düzelt
+Object.keys(layout).forEach(k => {{
+  if (k.startsWith("xaxis") || k.startsWith("yaxis")) {{
+    const ax = layout[k];
+    if (!ax) return;
+    ax.automargin = true;
+    ax.tickfont = Object.assign({{}}, ax.tickfont || {{}}, {{ color: textColor }});
+    if (ax.title) {{
+      if (typeof ax.title === "string") ax.title = {{ text: ax.title }};
+      ax.title.standoff = 14;
+      ax.title.font = Object.assign({{}}, ax.title.font || {{}}, {{ color: textColor }});
+    }}
+  }}
+}});
+
+// Pist haritaları ve Tire Strategy (yatay bar) için animasyonu kapat
+const isMapChart = Boolean(layout.yaxis && layout.yaxis.scaleanchor);
+const isTireStrategy = targetData.some(tr => tr.type === "bar" && tr.orientation === "h");
+const skipAnim = isMapChart || isTireStrategy;
+
+if (!isTireStrategy) {{
+  layout.barcornerradius = 15;
+}}
+
+const isReversedY = Boolean(layout.yaxis && layout.yaxis.autorange === "reversed");
+const hasBar = targetData.some(tr => tr.type === "bar");
+const yTitleText = String((layout.yaxis && layout.yaxis.title && (layout.yaxis.title.text || layout.yaxis.title)) || "").toLowerCase();
+const isSpeedTrace = !hasBar && yTitleText.includes("speed") && !yTitleText.includes("Δ") && !yTitleText.includes("delta");
+
+let baseVal = 0;
+
+if (!skipAnim) {{
+  let minY = Infinity, maxY = -Infinity;
+  targetData.forEach(tr => {{
+    if (Array.isArray(tr.y)) {{
+      tr.y.forEach(v => {{
+        const num = typeof v === "number" ? v : (v !== null && v !== "" && !isNaN(Number(v)) ? Number(v) : NaN);
+        if (isFinite(num)) {{
+          if (num < minY) minY = num;
+          if (num > maxY) maxY = num;
+        }}
+      }});
+    }}
+  }});
+
+  if (maxY > -Infinity) {{
+    layout.yaxis = layout.yaxis || {{}};
+    if (isReversedY) {{
+      baseVal = Math.max(maxY + 1, 20);
+      layout.yaxis.autorange = false;
+      layout.yaxis.range = [baseVal, 0.5];
+    }} else if (isSpeedTrace && minY >= 0) {{
+      baseVal = (minY + maxY) / 2;
+      if (!layout.yaxis.range) {{
+        const pad = Math.max((maxY - minY) * 0.1, 15);
+        layout.yaxis.autorange = false;
+        layout.yaxis.range = [Math.max(0, minY - pad), maxY + pad];
+      }}
+    }} else if (!layout.yaxis.range) {{
+      baseVal = 0;
+      const span = Math.max(maxY - minY, 10);
+      const pad = span * 0.12;
+      const lo = minY < 0 ? minY - pad : 0;
+      const hi = maxY > 0 ? maxY + pad : 0;
+      layout.yaxis.autorange = false;
+      layout.yaxis.range = [lo, hi];
+    }}
+  }}
+
+  let maxR = -Infinity;
+  targetData.forEach(tr => {{
+    if (tr.type === "scatterpolar" && Array.isArray(tr.r)) {{
+      tr.r.forEach(v => {{ if (typeof v === "number" && v > maxR) maxR = v; }});
+    }}
+  }});
+  if (maxR > 0) {{
+    layout.polar = layout.polar || {{}};
+    layout.polar.radialaxis = layout.polar.radialaxis || {{}};
+    if (!layout.polar.radialaxis.range) {{
+      layout.polar.radialaxis.range = [0, maxR * 1.1];
+    }}
+  }}
+}}
+
+function interpVal(v, e) {{
+  const num = typeof v === "number" ? v : (v !== null && v !== "" && !isNaN(Number(v)) ? Number(v) : NaN);
+  if (!isFinite(num)) return v;
+  return baseVal + (num - baseVal) * e;
+}}
+
+function makeFrameData(e) {{
+  return targetData.map(tr => {{
+    const copy = Object.assign({{}}, tr);
+    if (skipAnim) return copy;
+    if (tr.type === "bar" && Array.isArray(tr.y)) {{
+      copy.y = tr.y.map(v => interpVal(v, e));
+    }} else if (tr.type === "scatterpolar" && Array.isArray(tr.r)) {{
+      copy.r = tr.r.map(v => (typeof v === "number" ? v * e : v));
+    }} else if ((!tr.type || tr.type === "scatter") && Array.isArray(tr.y)) {{
+      copy.y = tr.y.map(v => interpVal(v, e));
+    }}
+    return copy;
+  }});
+}}
+
+const el = document.getElementById("chart");
+let rafId = null;
+let plotReady = false;
+let hasPlayed = false;
+
+function easeOutCubic(t) {{
+  return 1 - Math.pow(1 - t, 3);
+}}
+
+function applyProgress(e) {{
+  const idxY = [], upY = [], idxR = [], upR = [];
+  targetData.forEach((tr, i) => {{
+    if (tr.type === "bar" && Array.isArray(tr.y)) {{
+      idxY.push(i);
+      upY.push(tr.y.map(v => interpVal(v, e)));
+    }} else if (tr.type === "scatterpolar" && Array.isArray(tr.r)) {{
+      idxR.push(i);
+      upR.push(tr.r.map(v => (typeof v === "number" ? v * e : v)));
+    }} else if ((!tr.type || tr.type === "scatter") && Array.isArray(tr.y)) {{
+      idxY.push(i);
+      upY.push(tr.y.map(v => interpVal(v, e)));
+    }}
+  }});
+  if (idxY.length) Plotly.restyle(el, {{y: upY}}, idxY);
+  if (idxR.length) Plotly.restyle(el, {{r: upR}}, idxR);
+}}
+
+function playAnimation() {{
+  if (!plotReady || skipAnim || hasPlayed) return;
+  hasPlayed = true;
+  if (rafId) cancelAnimationFrame(rafId);
+  const duration = {duration_ms};
+  let startTs = null;
+
+  function step(ts) {{
+    if (!startTs) startTs = ts;
+    const raw = Math.min(1, (ts - startTs) / duration);
+    applyProgress(easeOutCubic(raw));
+    if (raw < 1) rafId = requestAnimationFrame(step);
+  }}
+
+  rafId = requestAnimationFrame(step);
+}}
+
+function resetAnimation() {{
+  if (!hasPlayed) return;
+  hasPlayed = false;
+  if (rafId) cancelAnimationFrame(rafId);
+  if (plotReady && !skipAnim) applyProgress(0);
+}}
+
+function checkVisibility() {{
+  if (!plotReady) return;
+  // Önce iframe içi genişlikten sekme gizli mi kontrol et (Safari'de kesin çalışır)
+  if (el.clientWidth === 0) {{
+    resetAnimation();
+    return;
+  }}
+  try {{
+    const fe = window.frameElement;
+    if (fe && window.parent) {{
+      const r = fe.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) {{
+        resetAnimation();
+        return;
+      }}
+      const vh = window.parent.innerHeight || 800;
+      const inView = r.bottom > 50 && r.top < vh - 50;
+      if (inView && !hasPlayed) {{
+        Plotly.Plots.resize(el);
+        playAnimation();
+      }}
+      return;
+    }}
+  }} catch (e) {{}}
+  if (!hasPlayed) {{
+    Plotly.Plots.resize(el);
+    playAnimation();
+  }}
+}}
+
+Plotly.newPlot(el, makeFrameData(skipAnim ? 1 : 0), layout, {{responsive: true, displayModeBar: true}}).then(() => {{
+  plotReady = true;
+  checkVisibility();
+  setInterval(checkVisibility, 200);
+}});
+</script>
+</body>
+</html>
+"""
+
+def build_track_replay_3d_html(
+    d1: dict,
+    theme: dict,
+    d2: dict | None = None,
+    show_heatmap: bool = True,
+    speed_mult: float = 1.0,
+) -> str:
+    """
+    60 FPS Three.js (WebGL) 3D Pist Animasyonu:
+    - Gerçek Z (yükseklik) verisiyle 3D TubeGeometry + Speed Heatmap
+    - Orbit (360° fare kontrolü), Chase Cam (araç takibi) ve Top 3D kamera modları
+    - Kompakt eğimli THR / BRK tüplü canlı HUD ve Ghost Car desteği
+    """
+    import json
+
+    n_pts = 360
+
+    def resample(arr, n):
+        m = len(arr)
+        if m == 0:
+            return [0.0] * n
+        if m == 1:
+            return [float(arr[0])] * n
+        out = []
+        for i in range(n):
+            pos = i * (m - 1) / (n - 1)
+            lo = int(pos)
+            hi = min(lo + 1, m - 1)
+            frac = pos - lo
+            out.append(round(arr[lo] * (1.0 - frac) + arr[hi] * frac, 2))
+        return out
+
+    def resample_nearest(arr, n):
+        m = len(arr)
+        if m == 0:
+            return [0] * n
+        return [int(arr[min(int(round(i * (m - 1) / (n - 1))), m - 1)]) for i in range(n)]
+
+    def prep_driver(d):
+        pts = [p for p in d["trace"] if p.get("x") is not None and p.get("y") is not None]
+        tx = [p["x"] for p in pts]
+        ty = [p["y"] for p in pts]
+        tz = [p.get("z", 0) or 0 for p in pts]
+        tel = d.get("telemetry") or []
+        sp = [p.get("speed", 0) or 0 for p in tel]
+        gr = [p.get("n_gear", 0) or 0 for p in tel]
+        drs = [p.get("drs", 0) or 0 for p in tel]
+        thr = [p.get("throttle", 0) or 0 for p in tel]
+        brk_raw = [p.get("brake", 0) or 0 for p in tel]
+        max_b = max(brk_raw) if brk_raw else 0
+        brk = [b * 100.0 for b in brk_raw] if 0 < max_b <= 1 else [float(b) for b in brk_raw]
+
+        return {
+            "x": resample(tx, n_pts),
+            "y": resample(ty, n_pts),
+            "z": resample(tz, n_pts),
+            "speed": resample(sp, n_pts) if sp else [0.0] * n_pts,
+            "gear": resample_nearest(gr, n_pts) if gr else [0] * n_pts,
+            "drs": [1 if v >= 10 else 0 for v in resample_nearest(drs, n_pts)] if drs else [0] * n_pts,
+            "throttle": resample(thr, n_pts) if thr else [0.0] * n_pts,
+            "brake": resample(brk, n_pts) if brk else [0.0] * n_pts,
+            "dur": float(d.get("duration") or 90.0),
+            "label": d["label"],
+            "color": d.get("color") or theme["accent"],
+        }
+
+    p1 = prep_driver(d1)
+    p2 = prep_driver(d2) if d2 else None
+    has_drs = any(p1["drs"]) or (p2 is not None and any(p2["drs"]))
+
+    payload = {
+        "p1": p1,
+        "p2": p2,
+        "showHeatmap": bool(show_heatmap),
+        "speedMult": float(speed_mult),
+        "hasDrs": bool(has_drs),
+        "theme": {
+            "bg": theme["bg"],
+            "cardBg": theme["card_bg"],
+            "text": theme["text"],
+            "border": theme["border"],
+            "accent": theme["accent"],
+        },
+    }
+    data_json = json.dumps(payload)
+
+    return f"""
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{
+    background: {theme["bg"]};
+    color: {theme["text"]};
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+    overflow: hidden;
+    user-select: none;
+  }}
+  .wrap {{
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px;
+    height: 680px;
+  }}
+  .hud-grid {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+  }}
+  .driver-card {{
+    flex: 0 1 340px;
+    max-width: 340px;
+    width: 100%;
+    background: {theme["card_bg"]};
+    border: 1px solid {theme["border"]};
+    border-radius: 12px;
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }}
+  .card-top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+  }}
+  .driver-tag {{ display: flex; align-items: center; gap: 8px; }}
+  .dot {{
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 2px solid #fff; display: inline-block;
+  }}
+  .stats-row {{
+    display: flex; align-items: center; gap: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+  }}
+  .gear-badge {{
+    background: rgba(255,255,255,0.08);
+    border: 1px solid {theme["border"]};
+    padding: 2px 7px; border-radius: 6px; font-weight: 700;
+  }}
+  .drs-badge {{
+    padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: rgba(255,255,255,0.08); color: #888; border: 1px solid {theme["border"]};
+  }}
+  .drs-badge.on {{
+    background: #00d26a; color: #061b0e; border-color: #00ff84;
+    box-shadow: 0 0 10px rgba(0,210,106,0.7);
+  }}
+  .tubes {{ display: flex; flex-direction: column; gap: 5px; }}
+  .tube-row {{ display: flex; align-items: center; gap: 8px; }}
+  .tube-lbl {{ width: 32px; font-size: 11px; font-weight: 800; opacity: 0.85; }}
+  .tube-shell {{
+    flex: 1; height: 10px;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px; transform: skewX(-18deg);
+    overflow: hidden; box-shadow: inset 0 2px 5px rgba(0,0,0,0.65);
+  }}
+  .tube-fill {{ height: 100%; width: 0%; border-radius: 999px; will-change: width; }}
+  .tube-fill.thr {{
+    background: linear-gradient(90deg, #00a84f 0%, #00e676 60%, #a6ff00 100%);
+    box-shadow: 0 0 10px rgba(0, 230, 118, 0.75);
+  }}
+  .tube-fill.brk {{
+    background: linear-gradient(90deg, #b71c1c 0%, #ff1744 65%, #ff6e40 100%);
+    box-shadow: 0 0 10px rgba(255, 23, 68, 0.75);
+  }}
+  .tube-pct {{
+    width: 36px; text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700;
+  }}
+  .viewport {{
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid {theme["border"]};
+    cursor: grab;
+  }}
+  .viewport:active {{ cursor: grabbing; }}
+  .cam-bar {{
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: flex;
+    gap: 6px;
+    z-index: 10;
+  }}
+  .cam-btn {{
+    background: rgba(15, 18, 25, 0.78);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+  }}
+  .cam-btn.active {{
+    background: {theme["accent"]};
+    border-color: {theme["accent"]};
+  }}
+  .hint {{
+    position: absolute;
+    bottom: 8px;
+    left: 12px;
+    font-size: 11px;
+    opacity: 0.65;
+    pointer-events: none;
+    z-index: 10;
+  }}
+  .controls {{
+    display: flex; align-items: center; gap: 10px;
+    background: {theme["card_bg"]}; border: 1px solid {theme["border"]};
+    border-radius: 10px; padding: 8px 12px;
+  }}
+  .btn {{
+    background: {theme["accent"]}; color: #fff; border: none; border-radius: 7px;
+    padding: 6px 14px; font-size: 13px; font-weight: 700; cursor: pointer; min-width: 82px;
+  }}
+  .btn.secondary {{ background: rgba(255,255,255,0.1); color: {theme["text"]}; min-width: auto; }}
+  .time-lbl {{
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px; font-weight: 700; min-width: 112px;
+  }}
+  input[type="range"] {{ flex: 1; accent-color: {theme["accent"]}; cursor: pointer; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hud-grid" id="hudGrid"></div>
+  <div class="viewport" id="viewport">
+    <div class="cam-bar">
+      <button class="cam-btn active" data-cam="orbit">🎥 Orbit</button>
+      <button class="cam-btn" data-cam="chase">🏎️ Chase Cam</button>
+      <button class="cam-btn" data-cam="top">🛰️ Top 3D</button>
+    </div>
+    <div class="hint">Drag to rotate · Scroll to zoom</div>
+  </div>
+  <div class="controls">
+    <button class="btn" id="playBtn">▶ Play</button>
+    <button class="btn secondary" id="resetBtn">↺</button>
+    <span class="time-lbl" id="timeLbl">00.00s (1x)</span>
+    <input type="range" id="scrubber" min="0" max="1000" value="0" />
+  </div>
+</div>
+
+<script>
+const CFG = {data_json};
+const p1 = CFG.p1;
+const p2 = CFG.p2;
+const maxDur = p2 ? Math.max(p1.dur, p2.dur) : p1.dur;
+const speedMult = CFG.speedMult || 1.0;
+
+// HUD Kartları
+const hudGrid = document.getElementById("hudGrid");
+function createCard(id, drv, isGhost) {{
+  const drsHtml = CFG.hasDrs ? `<span class="drs-badge" id="drs_${{id}}">DRS</span>` : "";
+  const div = document.createElement("div");
+  div.className = "driver-card";
+  div.innerHTML = `
+    <div class="card-top">
+      <div class="driver-tag">
+        <span class="dot" style="background:${{drv.color}}"></span>
+        <span>${{drv.label}}${{isGhost ? " (Ghost)" : ""}}</span>
+      </div>
+      <div class="stats-row">
+        <span id="spd_${{id}}">0 km/h</span>
+        <span class="gear-badge" id="gear_${{id}}">G0</span>
+        ${{drsHtml}}
+      </div>
+    </div>
+    <div class="tubes">
+      <div class="tube-row">
+        <span class="tube-lbl">THR</span>
+        <div class="tube-shell"><div class="tube-fill thr" id="thrBar_${{id}}"></div></div>
+        <span class="tube-pct" id="thrPct_${{id}}">0%</span>
+      </div>
+      <div class="tube-row">
+        <span class="tube-lbl">BRK</span>
+        <div class="tube-shell"><div class="tube-fill brk" id="brkBar_${{id}}"></div></div>
+        <span class="tube-pct" id="brkPct_${{id}}">0%</span>
+      </div>
+    </div>
+  `;
+  hudGrid.appendChild(div);
+}}
+createCard("1", p1, false);
+if (p2) createCard("2", p2, true);
+
+// Koordinatları 3D sahneye normalize et (-50..50 arası)
+const allX = p2 ? p1.x.concat(p2.x) : p1.x;
+const allY = p2 ? p1.y.concat(p2.y) : p1.y;
+const allZ = p2 ? p1.z.concat(p2.z) : p1.z;
+const cx = (Math.min(...allX) + Math.max(...allX)) / 2;
+const cy = (Math.min(...allY) + Math.max(...allY)) / 2;
+const minZ = Math.min(...allZ);
+const spanXY = Math.max(Math.max(...allX) - Math.min(...allX), Math.max(...allY) - Math.min(...allY), 1);
+const scaleXY = 92.0 / spanXY;
+const scaleZ = scaleXY * 2.6; // Yokuş/inişleri 3D'de daha belirgin yap
+
+function to3D(x, y, z) {{
+  return new THREE.Vector3(
+    (x - cx) * scaleXY,
+    Math.max(0, (z - minZ) * scaleZ) + 0.8,
+    -(y - cy) * scaleXY
+  );
+}}
+
+// Three.js Sahnesi
+const vp = document.getElementById("viewport");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(CFG.theme.bg);
+
+const camera = new THREE.PerspectiveCamera(45, vp.clientWidth / Math.max(vp.clientHeight, 1), 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({{ antialias: true }});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(vp.clientWidth, vp.clientHeight);
+vp.appendChild(renderer.domElement);
+
+// Işıklar & Zemin Izgarası
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+dirLight.position.set(40, 80, 40);
+scene.add(dirLight);
+
+// Zemin düzlemi + belirgin ızgara
+const isDark = new THREE.Color(CFG.theme.bg).getHSL({{}}).l < 0.5;
+const groundPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(150, 150),
+  new THREE.MeshBasicMaterial({{
+    color: isDark ? 0x181b22 : 0xeaecef,
+    transparent: true,
+    opacity: 0.75,
+    side: THREE.DoubleSide
+  }})
+);
+groundPlane.rotation.x = -Math.PI / 2;
+groundPlane.position.y = 0;
+scene.add(groundPlane);
+
+const gridColor = isDark ? 0x4b5263 : 0xb8bec8;
+const grid = new THREE.GridHelper(150, 30, gridColor, gridColor);
+grid.position.y = 0.02;
+grid.material.opacity = isDark ? 0.5 : 0.65;
+grid.material.transparent = true;
+scene.add(grid);
+
+// Pist 3D Borusu (TubeGeometry + Speed Heatmap vertex renkleri)
+const n = p1.x.length;
+const pts3D = [];
+for (let i = 0; i < n; i++) {{
+  pts3D.push(to3D(p1.x[i], p1.y[i], p1.z[i]));
+}}
+const curve = new THREE.CatmullRomCurve3(pts3D, true);
+const tubularSegs = 420;
+const tubeGeo = new THREE.TubeGeometry(curve, tubularSegs, 0.95, 10, true);
+
+function speedColorRGB(v, vmin, vmax) {{
+  const t = Math.max(0, Math.min(1, (v - vmin) / Math.max(vmax - vmin, 1)));
+  if (t < 0.5) {{
+    const u = t * 2;
+    return [(232 + (255 - 232) * u) / 255, (30 + (201 - 30) * u) / 255, (32 + (6 - 32) * u) / 255];
+  }} else {{
+    const u = (t - 0.5) * 2;
+    return [(255 + (0 - 255) * u) / 255, (201 + (210 - 201) * u) / 255, (6 + (106 - 6) * u) / 255];
+  }}
+}}
+
+function interp(arr, frac) {{
+  const len = arr.length;
+  const pos = Math.max(0, Math.min(1, frac)) * (len - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.min(lo + 1, len - 1);
+  const f = pos - lo;
+  return arr[lo] * (1 - f) + arr[hi] * f;
+}}
+
+const posAttr = tubeGeo.attributes.position;
+const colors = new Float32Array(posAttr.count * 3);
+const radialSegs = 10;
+const useHeat = CFG.showHeatmap && p1.speed.some(v => v > 0);
+const vmin = 60, vmax = Math.max(300, ...p1.speed);
+const baseCol = new THREE.Color(CFG.theme.border);
+
+for (let i = 0; i <= tubularSegs; i++) {{
+  const frac = i / tubularSegs;
+  const rgb = useHeat ? speedColorRGB(interp(p1.speed, frac), vmin, vmax) : [baseCol.r, baseCol.g, baseCol.b];
+  for (let j = 0; j <= radialSegs; j++) {{
+    const idx = (i * (radialSegs + 1) + j) * 3;
+    if (idx + 2 < colors.length) {{
+      colors[idx] = rgb[0];
+      colors[idx + 1] = rgb[1];
+      colors[idx + 2] = rgb[2];
+    }}
+  }}
+}}
+tubeGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+const tubeMat = new THREE.MeshStandardMaterial({{ vertexColors: true, roughness: 0.4, metalness: 0.15 }});
+scene.add(new THREE.Mesh(tubeGeo, tubeMat));
+
+// Pistin zemindeki gölge izi (elevation derinliği için)
+const shadowPts = pts3D.map(p => new THREE.Vector3(p.x, 0.08, p.z));
+shadowPts.push(shadowPts[0].clone());
+const shadowGeo = new THREE.BufferGeometry().setFromPoints(shadowPts);
+const shadowLine = new THREE.Line(
+  shadowGeo,
+  new THREE.LineBasicMaterial({{
+    color: isDark ? 0xffffff : 0x000000,
+    transparent: true,
+    opacity: 0.22
+  }})
+);
+scene.add(shadowLine);
+
+// Pistten zemine inen ince dikey yükseklik çizgileri
+const pillarPts = [];
+for (let i = 0; i < pts3D.length; i += 6) {{
+  const p = pts3D[i];
+  if (p.y > 1.2) {{
+    pillarPts.push(new THREE.Vector3(p.x, 0.08, p.z));
+    pillarPts.push(new THREE.Vector3(p.x, p.y - 0.5, p.z));
+  }}
+}}
+if (pillarPts.length > 0) {{
+  const pillarGeo = new THREE.BufferGeometry().setFromPoints(pillarPts);
+  const pillars = new THREE.LineSegments(
+    pillarGeo,
+    new THREE.LineBasicMaterial({{
+      color: isDark ? 0x8b949e : 0x57606a,
+      transparent: true,
+      opacity: 0.35
+    }})
+  );
+  scene.add(pillars);
+}}
+
+// Start / Finish Kapısı
+const sfPos = pts3D[0];
+const sfRing = new THREE.Mesh(
+  new THREE.TorusGeometry(2.0, 0.22, 10, 24),
+  new THREE.MeshBasicMaterial({{ color: 0xffffff }})
+);
+sfRing.position.copy(sfPos);
+const sfTan = curve.getTangent(0);
+sfRing.lookAt(sfPos.clone().add(sfTan));
+scene.add(sfRing);
+
+// 3D Araç Oluşturucu
+function makeCarMesh(colorHex, opacity) {{
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.ConeGeometry(1.35, 3.6, 12),
+    new THREE.MeshStandardMaterial({{
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+      transparent: opacity < 1,
+      opacity: opacity
+    }})
+  );
+  body.rotation.x = Math.PI / 2;
+  group.add(body);
+
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(1.6, 2.1, 24),
+    new THREE.MeshBasicMaterial({{ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }})
+  );
+  halo.rotation.x = -Math.PI / 2;
+  halo.position.y = -0.4;
+  group.add(halo);
+
+  scene.add(group);
+  return group;
+}}
+
+const car1 = makeCarMesh(p1.color, 1.0);
+const car2 = p2 ? makeCarMesh(p2.color, 0.8) : null;
+
+// Kamera Kontrolü (Orbit / Chase / Top)
+let camMode = "orbit";
+let yaw = 0.7, pitch = 0.65, dist = 105;
+let dragging = false, lastX = 0, lastY = 0;
+
+vp.addEventListener("pointerdown", e => {{
+  if (e.target.closest(".cam-bar")) return;
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+}});
+window.addEventListener("pointerup", () => dragging = false);
+window.addEventListener("pointermove", e => {{
+  if (!dragging || camMode !== "orbit") return;
+  yaw -= (e.clientX - lastX) * 0.007;
+  pitch = Math.max(0.18, Math.min(1.48, pitch + (e.clientY - lastY) * 0.007));
+  lastX = e.clientX; lastY = e.clientY;
+}});
+vp.addEventListener("wheel", e => {{
+  e.preventDefault();
+  dist = Math.max(35, Math.min(200, dist + e.deltaY * 0.08));
+}}, {{ passive: false }});
+
+document.querySelectorAll(".cam-btn").forEach(btn => {{
+  btn.addEventListener("click", () => {{
+    document.querySelectorAll(".cam-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    camMode = btn.dataset.cam;
+  }});
+}});
+
+// HUD Güncelleme
+function updateDriverUI(id, drv, frac) {{
+  const spd = interp(drv.speed, frac);
+  const thr = Math.max(0, Math.min(100, interp(drv.throttle, frac)));
+  const brk = Math.max(0, Math.min(100, interp(drv.brake, frac)));
+  const idx = Math.min(drv.gear.length - 1, Math.round(frac * (drv.gear.length - 1)));
+  document.getElementById(`spd_${{id}}`).textContent = `${{Math.round(spd)}} km/h`;
+  document.getElementById(`gear_${{id}}`).textContent = `G${{drv.gear[idx]}}`;
+  document.getElementById(`thrBar_${{id}}`).style.width = `${{thr.toFixed(1)}}%`;
+  document.getElementById(`thrPct_${{id}}`).textContent = `${{Math.round(thr)}}%`;
+  document.getElementById(`brkBar_${{id}}`).style.width = `${{brk.toFixed(1)}}%`;
+  document.getElementById(`brkPct_${{id}}`).textContent = `${{Math.round(brk)}}%`;
+  if (CFG.hasDrs) {{
+    const el = document.getElementById(`drs_${{id}}`);
+    if (el) el.classList.toggle("on", drv.drs[idx] === 1);
+  }}
+}}
+
+function placeCar(mesh, drv, frac) {{
+  const pos = to3D(interp(drv.x, frac), interp(drv.y, frac), interp(drv.z, frac));
+  const nextFrac = Math.min(1, frac + 0.004);
+  const nextPos = to3D(interp(drv.x, nextFrac), interp(drv.y, nextFrac), interp(drv.z, nextFrac));
+  mesh.position.copy(pos);
+  mesh.position.y += 1.2;
+  if (nextPos.distanceTo(pos) > 0.001) {{
+    mesh.lookAt(nextPos.x, nextPos.y + 1.2, nextPos.z);
+  }}
+  return {{ pos, dir: nextPos.clone().sub(pos).normalize() }};
+}}
+
+// Animasyon Döngüsü (60 FPS)
+let playing = false, simTime = 0.0, lastTs = null;
+const playBtn = document.getElementById("playBtn");
+const resetBtn = document.getElementById("resetBtn");
+const scrubber = document.getElementById("scrubber");
+const timeLbl = document.getElementById("timeLbl");
+
+const smoothCamPos = new THREE.Vector3(60, 60, 60);
+const smoothLookAt = new THREE.Vector3(0, 0, 0);
+
+function tick(ts) {{
+  if (playing) {{
+    if (lastTs !== null) {{
+      simTime += ((ts - lastTs) / 1000.0) * speedMult;
+      if (simTime >= maxDur) {{
+        simTime = maxDur;
+        playing = false;
+        playBtn.textContent = "▶ Play";
+      }}
+    }}
+    lastTs = ts;
+  }} else {{
+    lastTs = null;
+  }}
+
+  const f1 = Math.min(1, simTime / p1.dur);
+  updateDriverUI("1", p1, f1);
+  const c1State = placeCar(car1, p1, f1);
+
+  if (p2 && car2) {{
+    const f2 = Math.min(1, simTime / p2.dur);
+    updateDriverUI("2", p2, f2);
+    placeCar(car2, p2, f2);
+  }}
+
+  // Kamera Konumlandırma
+  if (camMode === "orbit") {{
+    const targetPos = new THREE.Vector3(
+      Math.cos(yaw) * Math.cos(pitch) * dist,
+      Math.sin(pitch) * dist,
+      Math.sin(yaw) * Math.cos(pitch) * dist
+    );
+    camera.position.lerp(targetPos, 0.12);
+    camera.lookAt(0, 2, 0);
+  }} else if (camMode === "chase") {{
+    const desiredPos = c1State.pos.clone().sub(c1State.dir.clone().multiplyScalar(18)).add(new THREE.Vector3(0, 10, 0));
+    const desiredLook = c1State.pos.clone().add(c1State.dir.clone().multiplyScalar(12));
+    smoothCamPos.lerp(desiredPos, 0.08);
+    smoothLookAt.lerp(desiredLook, 0.12);
+    camera.position.copy(smoothCamPos);
+    camera.lookAt(smoothLookAt);
+  }} else {{
+    camera.position.lerp(new THREE.Vector3(0, 115, 32), 0.1);
+    camera.lookAt(0, 0, 0);
+  }}
+
+  timeLbl.textContent = `${{simTime.toFixed(2).padStart(5, "0")}}s (${{speedMult}}x)`;
+  scrubber.value = Math.round((simTime / maxDur) * 1000);
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}}
+
+playBtn.addEventListener("click", () => {{
+  if (simTime >= maxDur) simTime = 0;
+  playing = !playing;
+  playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+  lastTs = null;
+}});
+resetBtn.addEventListener("click", () => {{
+  playing = false; simTime = 0; playBtn.textContent = "▶ Play";
+}});
+scrubber.addEventListener("input", () => {{
+  simTime = (Number(scrubber.value) / 1000) * maxDur;
+}});
+window.addEventListener("resize", () => {{
+  camera.aspect = vp.clientWidth / Math.max(vp.clientHeight, 1);
+  camera.updateProjectionMatrix();
+  renderer.setSize(vp.clientWidth, vp.clientHeight);
+}});
+
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
+"""
