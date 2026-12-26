@@ -1,3 +1,4 @@
+import math
 import random
 import re
 from datetime import date
@@ -25,12 +26,16 @@ OPENF1_YEARS = list(range(CURRENT_YEAR, 2022, -1))
 # --- Cached API calls ---
 get_driver_world_titles = st.cache_data(ttl=3600)(f1_api.get_driver_world_titles)
 get_driver_standings = st.cache_data(ttl=3600)(f1_api.get_driver_standings)
+get_constructor_standings = st.cache_data(ttl=3600)(f1_api.get_constructor_standings)
 get_driver_stats_summary = st.cache_data(ttl=3600)(f1_api.get_driver_stats_summary)
+get_constructor_stats_summary = st.cache_data(ttl=3600)(f1_api.get_constructor_stats_summary)
+get_season_h2h_duel = st.cache_data(ttl=3600)(f1_api.get_season_h2h_duel)
 get_driver_career_stats = st.cache_data(ttl=3600)(f1_api.get_driver_career_stats)
 get_all_drivers = st.cache_data(ttl=24 * 3600)(f1_api.get_all_drivers)
 get_driver_wiki_photo = st.cache_data(ttl=24 * 3600)(f1_api.get_driver_wiki_photo)
 get_season_positions = st.cache_data(ttl=3600)(f1_api.get_season_positions)
 get_season_cumulative_points = st.cache_data(ttl=3600)(f1_api.get_season_cumulative_points)
+get_constructor_cumulative_points = st.cache_data(ttl=3600)(f1_api.get_constructor_cumulative_points)
 
 get_latest_session = st.cache_data(ttl=300)(openf1_api.get_latest_session)
 get_latest_weather = st.cache_data(ttl=300)(openf1_api.get_latest_weather)
@@ -43,6 +48,7 @@ get_session_classification = st.cache_data(ttl=3600)(openf1_api.get_session_clas
 get_fastest_lap = st.cache_data(ttl=3600)(openf1_api.get_fastest_lap)
 get_driver_fastest_lap = st.cache_data(ttl=3600)(openf1_api.get_driver_fastest_lap)
 get_driver_laps = st.cache_data(ttl=3600)(openf1_api.get_driver_laps)
+get_session_laps = st.cache_data(ttl=3600)(openf1_api.get_session_laps)
 get_lap_trace = st.cache_data(ttl=3600)(openf1_api.get_lap_trace)
 get_lap_telemetry = st.cache_data(ttl=3600)(openf1_api.get_lap_telemetry)
 get_session_stints = st.cache_data(ttl=3600)(openf1_api.get_session_stints)
@@ -1061,6 +1067,81 @@ st.markdown(
         font-weight: 700;
         font-size: 0.82rem;
     }}
+    .mystery-card {{
+        background: {theme['card_bg']};
+        border: 1px solid {theme['border']};
+        border-left: 4px solid {theme['accent']};
+        border-radius: 14px;
+        padding: 20px 22px;
+        box-shadow: {theme['shadow']};
+        margin: 12px 0 16px 0;
+    }}
+    .mystery-top {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid {theme['border']};
+    }}
+    .mystery-badge {{
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.74rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        color: {theme['accent']} !important;
+        background: {theme['accent_soft']};
+        border: 1px solid {theme['accent']};
+        padding: 3px 10px;
+        border-radius: 999px;
+    }}
+    .mystery-grid {{
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-bottom: 14px;
+    }}
+    .mystery-stat {{
+        background: {theme['row_alt']};
+        border: 1px solid {theme['border']};
+        border-radius: 10px;
+        padding: 10px 12px;
+    }}
+    .mystery-stat-lbl {{
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: {theme['muted']} !important;
+        margin-bottom: 3px;
+    }}
+    .mystery-stat-val {{
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.96rem;
+        font-weight: 700;
+        color: {theme['text']} !important;
+    }}
+    .mystery-reveal {{
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        background: {theme['card_bg']};
+        border: 1px solid {theme['border']};
+        border-radius: 14px;
+        padding: 16px 20px;
+        box-shadow: {theme['shadow']};
+        margin: 10px 0 14px 0;
+    }}
+    .mystery-reveal img {{
+        width: 82px;
+        height: 82px;
+        border-radius: 50%;
+        object-fit: cover;
+        object-position: top;
+        flex-shrink: 0;
+        background: {theme['row_alt']};
+    }}
 
     @media (max-width: 768px) {{
         .hero {{
@@ -1120,223 +1201,439 @@ tab_compare, tab_career, tab_trackmap, tab_strategy, tab_current, tab_predict, t
     "🎮 Arcade",
 ])
 
-# TAB 1: Head-to-head driver comparison (Interactive Plotly)
+# TAB 1: Head-to-head Driver & Constructor comparison
 with tab_compare:
-    ctrl_col1, ctrl_col2 = st.columns([1, 3])
-    with ctrl_col1:
-        season = st.number_input("Season", min_value=1950, max_value=CURRENT_YEAR, value=CURRENT_YEAR, step=1)
-    try:
-        standings = get_driver_standings(season)
-        code_to_driver = {
-            s["Driver"]["code"]: s["Driver"]
-            for s in standings if "code" in s["Driver"]
-        }
-        code_to_label = {
-            code: f"{drv['givenName']} {drv['familyName']} ({code})"
-            for code, drv in code_to_driver.items()
-        }
-        with ctrl_col2:
-            selected_labels = st.multiselect(
-                "Pick 2 or more drivers to compare",
-                options=list(code_to_label.values()),
-                default=list(code_to_label.values())[:2] if len(code_to_label) >= 2 else [],
-            )
-        selected_codes = [code for code, label in code_to_label.items() if label in selected_labels]
+    sub_cmp_drivers, sub_cmp_teams = st.tabs(["👤 Drivers", "🏎️ Constructors"])
 
-        if len(selected_codes) < 2:
-            st.info("Select at least 2 drivers above to see the head-to-head comparison.")
-        else:
-            summary = get_driver_stats_summary(season)
-            photo_meta = get_driver_meta_for_year(season)
-            current_photo_meta = photo_meta if season >= 2023 else get_driver_meta_for_year(CURRENT_YEAR)
-            driver_styles = _assign_driver_styles(selected_codes, photo_meta, summary, theme)
-
-            card_cols = st.columns(len(selected_codes))
-            for col, code in zip(card_cols, selected_codes):
-                info = summary.get(code, {})
-                meta = photo_meta.get(code, {})
-                drv_obj = code_to_driver.get(code, {})
-                # Priority 1: Season's official OpenF1 race-suit studio headshot
-                # Priority 2: Current official OpenF1 race-suit studio headshot (preserves active drivers in pre-2023 seasons!)
-                # Priority 3: Official F1 studio / Hall of Fame racing portrait (and Wiki fallback for other historic drivers)
-                photo_url = meta.get("headshot_url") or current_photo_meta.get(code, {}).get("headshot_url")
-                if not photo_url and drv_obj.get("driverId"):
-                    photo_url = get_driver_wiki_photo(
-                        drv_obj["driverId"],
-                        drv_obj.get("url"),
-                        info.get("name", code),
-                    )
-                team_colour = f"#{meta['team_colour']}" if meta.get("team_colour") else driver_styles[code]["color"]
-                team_label = meta.get("team_name") or info.get("team") or "Formula 1"
-                avatar_html = (
-                    f'<img src="{photo_url}" referrerpolicy="no-referrer" style="border: 3px solid {team_colour};" />'
-                    if photo_url
-                    else f'<div class="avatar-fallback" style="background-color:{team_colour};">{code[:2]}</div>'
+    # --- SUB-TAB 1A: Drivers Comparison ---
+    with sub_cmp_drivers:
+        ctrl_col1, ctrl_col2 = st.columns([1, 3])
+        with ctrl_col1:
+            season = st.number_input("Season", min_value=1950, max_value=CURRENT_YEAR, value=CURRENT_YEAR, step=1, key="cmp_drv_season")
+        try:
+            standings = get_driver_standings(season)
+            code_to_driver = {
+                s["Driver"]["code"]: s["Driver"]
+                for s in standings if "code" in s["Driver"]
+            }
+            code_to_label = {
+                code: f"{drv['givenName']} {drv['familyName']} ({code})"
+                for code, drv in code_to_driver.items()
+            }
+            with ctrl_col2:
+                selected_labels = st.multiselect(
+                    "Pick 2 or more drivers to compare",
+                    options=list(code_to_label.values()),
+                    default=list(code_to_label.values())[:2] if len(code_to_label) >= 2 else [],
                 )
-                with col:
-                    st.markdown(
-                        f"""
-                        <div class="driver-card" style="border-top: 4px solid {team_colour};">
-                            {avatar_html}
-                            <h4>{info.get('name', code)}</h4>
-                            <div class="driver-team-pill">{team_label}</div>
-                            <div class="driver-stats-grid">
-                                <div class="driver-stat-pill">
-                                    <div class="driver-stat-val">{info.get('wins', 0)}</div>
-                                    <div class="driver-stat-lbl">🏆 Wins</div>
-                                </div>
-                                <div class="driver-stat-pill">
-                                    <div class="driver-stat-val">{info.get('podiums', 0)}</div>
-                                    <div class="driver-stat-lbl">🥉 Podiums</div>
-                                </div>
-                                <div class="driver-stat-pill">
-                                    <div class="driver-stat-val">{info.get('points', 0):.0f}</div>
-                                    <div class="driver-stat-lbl">⭐ Points</div>
-                                </div>
-                                <div class="driver-stat-pill">
-                                    <div class="driver-stat-val">{info.get('races', 0)}</div>
-                                    <div class="driver-stat-lbl">🏁 Races</div>
+            selected_codes = [code for code, label in code_to_label.items() if label in selected_labels]
+
+            if len(selected_codes) < 2:
+                st.info("Select at least 2 drivers above to see the head-to-head comparison.")
+            else:
+                summary = get_driver_stats_summary(season)
+                photo_meta = get_driver_meta_for_year(season)
+                current_photo_meta = photo_meta if season >= 2023 else get_driver_meta_for_year(CURRENT_YEAR)
+                driver_styles = _assign_driver_styles(selected_codes, photo_meta, summary, theme)
+
+                card_cols = st.columns(len(selected_codes))
+                for col, code in zip(card_cols, selected_codes):
+                    info = summary.get(code, {})
+                    meta = photo_meta.get(code, {})
+                    drv_obj = code_to_driver.get(code, {})
+                    photo_url = meta.get("headshot_url") or current_photo_meta.get(code, {}).get("headshot_url")
+                    if not photo_url and drv_obj.get("driverId"):
+                        photo_url = get_driver_wiki_photo(
+                            drv_obj["driverId"],
+                            drv_obj.get("url"),
+                            info.get("name", code),
+                        )
+                    team_colour = f"#{meta['team_colour']}" if meta.get("team_colour") else driver_styles[code]["color"]
+                    team_label = meta.get("team_name") or info.get("team") or "Formula 1"
+                    avatar_html = (
+                        f'<img src="{photo_url}" referrerpolicy="no-referrer" style="border: 3px solid {team_colour};" />'
+                        if photo_url
+                        else f'<div class="avatar-fallback" style="background-color:{team_colour};">{code[:2]}</div>'
+                    )
+                    with col:
+                        st.markdown(
+                            f"""
+                            <div class="driver-card" style="border-top: 4px solid {team_colour};">
+                                {avatar_html}
+                                <h4>{info.get('name', code)}</h4>
+                                <div class="driver-team-pill">{team_label}</div>
+                                <div class="driver-stats-grid">
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('wins', 0)}</div>
+                                        <div class="driver-stat-lbl">🏆 Wins</div>
+                                    </div>
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('podiums', 0)}</div>
+                                        <div class="driver-stat-lbl">🥉 Podiums</div>
+                                    </div>
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('points', 0):.0f}</div>
+                                        <div class="driver-stat-lbl">⭐ Points</div>
+                                    </div>
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('races', 0)}</div>
+                                        <div class="driver-stat-lbl">🏁 Races</div>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
-            st.write("")
-            c_title, c_pick = st.columns([3, 1.4])
-            with c_title:
-                st.subheader(f"{season} Season Comparison")
-            with c_pick:
-                chart_mode = st.selectbox(
-                    "Chart Type",
-                    ["📈 Cumulative Points", "🏁 Race Positions"],
-                    label_visibility="collapsed",
-                    key="compare_chart_mode",
-                )
-
-            if chart_mode == "📈 Cumulative Points":
-                cum_data = get_season_cumulative_points(season)
-                fig_cum = go.Figure()
-                for code in selected_codes:
-                    entries = cum_data.get(code, [])
-                    if not entries:
-                        continue
-                    sty = driver_styles[code]
-                    fig_cum.add_trace(
-                        go.Scatter(
-                            x=[f"R{r}" for r, _, _ in entries],
-                            y=[p for _, p, _ in entries],
-                            text=[n for _, _, n in entries],
-                            mode="lines+markers",
-                            name=code,
-                            line=dict(color=sty["color"], width=2.8, dash=sty["dash"]),
-                            marker=dict(size=6),
-                            hovertemplate="<b>%{text}</b> (%{x})<br>Points: <b>%{y:.0f}</b><extra>" + code + "</extra>",
+                            """,
+                            unsafe_allow_html=True,
                         )
-                    )
-                fig_cum.update_yaxes(title="Cumulative Points", gridcolor=theme["border"])
-                fig_cum.update_xaxes(title="Round", gridcolor=theme["border"])
-                fig_cum.update_layout(
-                    height=440,
-                    paper_bgcolor=theme["bg"],
-                    plot_bgcolor=theme["card_bg"],
-                    font=dict(color=theme["text"], family="Inter, sans-serif"),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-                    margin=dict(l=56, r=20, t=52, b=45),
-                )
-                st.plotly_chart(fig_cum, use_container_width=True)
-            else:
-                pos_data = get_season_positions(season)
-                fig_pos = go.Figure()
-                for code in selected_codes:
-                    entries = sorted(pos_data.get(code, []), key=lambda x: x[0])
-                    if not entries:
-                        continue
-                    sty = driver_styles[code]
-                    fig_pos.add_trace(
-                        go.Scatter(
-                            x=[f"R{r}" for r, _, _ in entries],
-                            y=[p for _, p, _ in entries],
-                            text=[n for _, _, n in entries],
-                            mode="lines+markers",
-                            name=code,
-                            line=dict(color=sty["color"], width=2.8, dash=sty["dash"]),
-                            marker=dict(size=7),
-                            hovertemplate="<b>%{text}</b> (%{x})<br>Position: <b>P%{y}</b><extra>" + code + "</extra>",
+
+                # Compact 60 FPS Head-to-Head Duel strip (only when comparing exactly 2 drivers)
+                if len(selected_codes) == 2:
+                    c1_code, c2_code = selected_codes[0], selected_codes[1]
+                    duel = get_season_h2h_duel(season, c1_code, c2_code)
+                    if duel.get("shared_races", 0) > 0:
+                        d1_col = driver_styles[c1_code]["color"]
+                        d2_col = driver_styles[c2_code]["color"]
+                        if _colors_too_close(d1_col, d2_col):
+                            for cand in ["#00D2BE", "#3671C6", "#FF8000", "#A855F7"]:
+                                if not _colors_too_close(d1_col, cand):
+                                    d2_col = cand
+                                    break
+
+                        q_lbl = f"{duel['quali_source']} H2H"
+                        g1, g2 = float(duel["avg_gain_1"]), float(duel["avg_gain_2"])
+                        g_peak = max(abs(g1), abs(g2), 1.0)
+                        g_w1 = min(100.0, max(12.0, ((g1 + g_peak) / (2 * g_peak)) * 100.0))
+                        g_w2 = min(100.0, max(12.0, ((g2 + g_peak) / (2 * g_peak)) * 100.0))
+
+                        def _pair_row(
+                            label: str,
+                            v1: float,
+                            v2: float,
+                            kind: str = "int",
+                            custom_w: tuple[float, float] | None = None,
+                            tip: str = "",
+                        ):
+                            if custom_w is not None:
+                                w1, w2 = custom_w
+                            else:
+                                peak = max(v1, v2, 1.0)
+                                w1 = min(100.0, (v1 / peak) * 100.0) if v1 > 0 else 0.0
+                                w2 = min(100.0, (v2 / peak) * 100.0) if v2 > 0 else 0.0
+                            return {
+                                "label": label,
+                                "tip": tip,
+                                "v1": v1,
+                                "v2": v2,
+                                "kind": kind,
+                                "w1": round(w1, 2),
+                                "w2": round(w2, 2),
+                                "c1_txt": d1_col if v1 >= v2 else theme["muted"],
+                                "c2_txt": d2_col if v2 >= v1 else theme["muted"],
+                                "op1": 1.0 if v1 >= v2 else 0.45,
+                                "op2": 1.0 if v2 >= v1 else 0.45,
+                            }
+
+                        q_tip = (
+                            "Times each driver qualified ahead of the other in shared sessions (one-lap pace)."
+                            if duel["quali_source"] == "Qualifying"
+                            else "Times each driver started ahead on the grid in shared races."
                         )
+                        duel_rows = [
+                            _pair_row(q_lbl, float(duel["quali_1"]), float(duel["quali_2"]), "int", tip=q_tip),
+                            _pair_row(
+                                "Race Finish H2H",
+                                float(duel["race_1"]),
+                                float(duel["race_2"]),
+                                "int",
+                                tip="Times each driver finished ahead of the other across shared Grand Prix races.",
+                            ),
+                            _pair_row(
+                                "Avg Grid → Finish",
+                                g1,
+                                g2,
+                                "signed",
+                                custom_w=(g_w1, g_w2),
+                                tip="Average places gained (+) or lost (−) from starting grid to race finish.",
+                            ),
+                            _pair_row(
+                                "Fastest Laps",
+                                float(duel["fastest_laps_1"]),
+                                float(duel["fastest_laps_2"]),
+                                "int",
+                                tip="Grand Prix races where the driver recorded the overall fastest lap.",
+                            ),
+                        ]
+                        components.html(
+                            charts.build_season_duel_html(
+                                c1_code, d1_col, c2_code, d2_col,
+                                duel_rows, theme,
+                                subtitle=f"{season} Season Duel · {duel['shared_races']} Shared Races",
+                            ),
+                            height=242,
+                        )
+
+                st.write("")
+                c_title, c_pick = st.columns([3, 1.4])
+                with c_title:
+                    st.subheader(f"{season} Season Comparison")
+                with c_pick:
+                    chart_mode = st.selectbox(
+                        "Chart Type",
+                        ["📈 Cumulative Points", "🏁 Race Positions"],
+                        label_visibility="collapsed",
+                        key="compare_chart_mode",
                     )
-                fig_pos.update_yaxes(
-                    autorange="reversed",
-                    dtick=2,
-                    title="Finishing Position",
-                    gridcolor=theme["border"],
+
+                if chart_mode == "📈 Cumulative Points":
+                    cum_data = get_season_cumulative_points(season)
+                    fig_cum = go.Figure()
+                    for code in selected_codes:
+                        entries = cum_data.get(code, [])
+                        if not entries:
+                            continue
+                        sty = driver_styles[code]
+                        fig_cum.add_trace(
+                            go.Scatter(
+                                x=[f"R{r}" for r, _, _ in entries],
+                                y=[p for _, p, _ in entries],
+                                text=[n for _, _, n in entries],
+                                mode="lines+markers",
+                                name=code,
+                                line=dict(color=sty["color"], width=2.8, dash=sty["dash"]),
+                                marker=dict(size=6),
+                                hovertemplate="<b>%{text}</b> (%{x})<br>Points: <b>%{y:.0f}</b><extra>" + code + "</extra>",
+                            )
+                        )
+                    fig_cum.update_yaxes(title="Cumulative Points", gridcolor=theme["border"])
+                    fig_cum.update_xaxes(title="Round", gridcolor=theme["border"])
+                    fig_cum.update_layout(
+                        height=440,
+                        paper_bgcolor=theme["bg"],
+                        plot_bgcolor=theme["card_bg"],
+                        font=dict(color=theme["text"], family="Inter, sans-serif"),
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                        margin=dict(l=56, r=20, t=52, b=45),
+                    )
+                    st.plotly_chart(fig_cum, use_container_width=True)
+                else:
+                    pos_data = get_season_positions(season)
+                    fig_pos = go.Figure()
+                    for code in selected_codes:
+                        entries = sorted(pos_data.get(code, []), key=lambda x: x[0])
+                        if not entries:
+                            continue
+                        sty = driver_styles[code]
+                        fig_pos.add_trace(
+                            go.Scatter(
+                                x=[f"R{r}" for r, _, _ in entries],
+                                y=[p for _, p, _ in entries],
+                                text=[n for _, _, n in entries],
+                                mode="lines+markers",
+                                name=code,
+                                line=dict(color=sty["color"], width=2.8, dash=sty["dash"]),
+                                marker=dict(size=7),
+                                hovertemplate="<b>%{text}</b> (%{x})<br>Position: <b>P%{y}</b><extra>" + code + "</extra>",
+                            )
+                        )
+                    fig_pos.update_yaxes(
+                        autorange="reversed",
+                        dtick=2,
+                        title="Finishing Position",
+                        gridcolor=theme["border"],
+                    )
+                    fig_pos.update_xaxes(title="Round", gridcolor=theme["border"])
+                    fig_pos.update_layout(
+                        height=440,
+                        paper_bgcolor=theme["bg"],
+                        plot_bgcolor=theme["card_bg"],
+                        font=dict(color=theme["text"], family="Inter, sans-serif"),
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                        margin=dict(l=56, r=20, t=52, b=45),
+                    )
+                    st.plotly_chart(fig_pos, use_container_width=True)
+
+                st.subheader("🕸️ Performance Radar")
+                radar_stats = []
+                for code in selected_codes:
+                    s = summary.get(code, {})
+                    total = s.get("races", 0)
+                    if total == 0:
+                        continue
+                    wins = s.get("wins", 0)
+                    podiums = s.get("podiums", 0)
+                    total_pts = float(s.get("points", 0) or 0)
+                    dnfs = s.get("dnfs", 0)
+                    finished = max(total - dnfs, 0)
+                    top5 = s.get("top5", podiums)
+                    sty = driver_styles[code]
+
+                    radar_stats.append({
+                        "name": code,
+                        "color": sty["color"],
+                        "dash": sty["dash"],
+                        "win_pct": (wins / total) * 100,
+                        "podium_pct": (podiums / total) * 100,
+                        "points_per_race": total_pts / total,
+                        "finish_pct": (finished / total) * 100,
+                        "top5_pct": (top5 / total) * 100,
+                    })
+
+                if radar_stats:
+                    fig_radar = charts.make_driver_radar_chart(radar_stats, theme)
+                    st.plotly_chart(fig_radar, use_container_width=True)
+                else:
+                    st.info("Select at least two drivers with race results in this season to view the radar chart.")
+
+                export_df = pd.DataFrame([
+                    {
+                        "Driver": code,
+                        "Name": summary.get(code, {}).get("name", code),
+                        "Team": photo_meta.get(code, {}).get("team_name") or summary.get(code, {}).get("team", ""),
+                        "Wins": summary.get(code, {}).get("wins", 0),
+                        "Podiums": summary.get(code, {}).get("podiums", 0),
+                        "Top5": summary.get(code, {}).get("top5", 0),
+                        "DNFs": summary.get(code, {}).get("dnfs", 0),
+                        "Points": summary.get(code, {}).get("points", 0),
+                        "Races": summary.get(code, {}).get("races", 0),
+                    }
+                    for code in selected_codes
+                ])
+                st.download_button(
+                    label="📥 Download Comparison Data (CSV)",
+                    data=export_df.to_csv(index=False).encode("utf-8"),
+                    file_name=f"f1_compare_{season}.csv",
+                    mime="text/csv",
                 )
-                fig_pos.update_xaxes(title="Round", gridcolor=theme["border"])
-                fig_pos.update_layout(
-                    height=440,
-                    paper_bgcolor=theme["bg"],
-                    plot_bgcolor=theme["card_bg"],
-                    font=dict(color=theme["text"], family="Inter, sans-serif"),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-                    margin=dict(l=56, r=20, t=52, b=45),
+        except Exception as e:
+            st.error(f"Couldn't load data for {season}. Details: {e}")
+
+    # --- SUB-TAB 1B: Constructors Comparison ---
+    with sub_cmp_teams:
+        tc1, tc2 = st.columns([1, 3])
+        with tc1:
+            c_season = st.number_input("Season", min_value=1958, max_value=CURRENT_YEAR, value=CURRENT_YEAR, step=1, key="cmp_team_season")
+        try:
+            c_standings = get_constructor_standings(c_season)
+            team_names = [s["Constructor"]["name"] for s in c_standings]
+            with tc2:
+                picked_teams = st.multiselect(
+                    "Pick 2 or more constructors to compare",
+                    options=team_names,
+                    default=team_names[:2] if len(team_names) >= 2 else team_names,
+                    key="cmp_team_pick",
                 )
-                st.plotly_chart(fig_pos, use_container_width=True)
 
-            st.subheader("🕸️ Performance Radar")
-            radar_stats = []
-            for code in selected_codes:
-                s = summary.get(code, {})
-                total = s.get("races", 0)
-                if total == 0:
-                    continue
-                wins = s.get("wins", 0)
-                podiums = s.get("podiums", 0)
-                total_pts = float(s.get("points", 0) or 0)
-                dnfs = s.get("dnfs", 0)
-                finished = max(total - dnfs, 0)
-                top5 = s.get("top5", podiums)
-                sty = driver_styles[code]
-
-                radar_stats.append({
-                    "name": code,
-                    "color": sty["color"],
-                    "dash": sty["dash"],
-                    "win_pct": (wins / total) * 100,
-                    "podium_pct": (podiums / total) * 100,
-                    "points_per_race": total_pts / total,
-                    "finish_pct": (finished / total) * 100,
-                    "top5_pct": (top5 / total) * 100,
-                })
-
-            if radar_stats:
-                fig_radar = charts.make_driver_radar_chart(radar_stats, theme)
-                st.plotly_chart(fig_radar, use_container_width=True)
+            if len(picked_teams) < 2:
+                st.info("Select at least 2 constructors above to compare their season.")
             else:
-                st.info("Select at least two drivers with race results in this season to view the radar chart.")
+                c_summary = get_constructor_stats_summary(c_season)
+                team_cols = st.columns(len(picked_teams))
+                team_color_map: dict[str, str] = {}
 
-            export_df = pd.DataFrame([
-                {
-                    "Driver": code,
-                    "Name": summary.get(code, {}).get("name", code),
-                    "Team": photo_meta.get(code, {}).get("team_name") or summary.get(code, {}).get("team", ""),
-                    "Wins": summary.get(code, {}).get("wins", 0),
-                    "Podiums": summary.get(code, {}).get("podiums", 0),
-                    "Top5": summary.get(code, {}).get("top5", 0),
-                    "DNFs": summary.get(code, {}).get("dnfs", 0),
-                    "Points": summary.get(code, {}).get("points", 0),
-                    "Races": summary.get(code, {}).get("races", 0),
-                }
-                for code in selected_codes
-            ])
-            st.download_button(
-                label="📥 Download Comparison Data (CSV)",
-                data=export_df.to_csv(index=False).encode("utf-8"),
-                file_name=f"f1_compare_{season}.csv",
-                mime="text/csv",
-            )
-    except Exception as e:
-        st.error(f"Couldn't load data for {season}. Details: {e}")
+                for idx_t, (col, tname) in enumerate(zip(team_cols, picked_teams)):
+                    info = c_summary.get(tname, {})
+                    t_col = charts.TEAM_COLORS.get(tname, FALLBACK_PALETTE[idx_t % len(FALLBACK_PALETTE)])
+                    team_color_map[tname] = t_col
+                    badge_txt = "".join(w[0] for w in tname.split()[:2]).upper()
+                    lineup = " · ".join(info.get("drivers", [])[:3]) or "Constructor"
+                    with col:
+                        st.markdown(
+                            f"""
+                            <div class="driver-card" style="border-top: 4px solid {t_col};">
+                                <div class="avatar-fallback" style="background-color:{t_col};">{badge_txt}</div>
+                                <h4>{tname}</h4>
+                                <div class="driver-team-pill">{lineup}</div>
+                                <div class="driver-stats-grid">
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('wins', 0)}</div>
+                                        <div class="driver-stat-lbl">🏆 Wins</div>
+                                    </div>
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('podiums', 0)}</div>
+                                        <div class="driver-stat-lbl">🥉 Podiums</div>
+                                    </div>
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('points', 0):.0f}</div>
+                                        <div class="driver-stat-lbl">⭐ Points</div>
+                                    </div>
+                                    <div class="driver-stat-pill">
+                                        <div class="driver-stat-val">{info.get('one_twos', 0)}</div>
+                                        <div class="driver-stat-lbl">🥇 1–2 Finishes</div>
+                                    </div>
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+
+                st.write("")
+                ct_hdr, ct_pick = st.columns([3, 1.4])
+                with ct_hdr:
+                    st.subheader(f"{c_season} Constructors Battle")
+                with ct_pick:
+                    c_chart_mode = st.selectbox(
+                        "Constructor Chart",
+                        ["📈 Cumulative Points", "🥧 Points Share (%)"],
+                        label_visibility="collapsed",
+                        key="cmp_team_chart_mode",
+                    )
+
+                if c_chart_mode == "📈 Cumulative Points":
+                    c_cum = get_constructor_cumulative_points(c_season)
+                    fig_tcum = go.Figure()
+                    for tname in picked_teams:
+                        entries = c_cum.get(tname, [])
+                        if not entries:
+                            continue
+                        fig_tcum.add_trace(
+                            go.Scatter(
+                                x=[f"R{r}" for r, _, _ in entries],
+                                y=[p for _, p, _ in entries],
+                                text=[n for _, _, n in entries],
+                                mode="lines+markers",
+                                name=tname,
+                                line=dict(color=team_color_map[tname], width=2.8),
+                                marker=dict(size=6),
+                                hovertemplate="<b>%{text}</b> (%{x})<br>Points: <b>%{y:.0f}</b><extra>" + tname + "</extra>",
+                            )
+                        )
+                    fig_tcum.update_yaxes(title="Cumulative GP Points", gridcolor=theme["border"])
+                    fig_tcum.update_xaxes(title="Round", gridcolor=theme["border"])
+                    fig_tcum.update_layout(
+                        height=440,
+                        paper_bgcolor=theme["bg"],
+                        plot_bgcolor=theme["card_bg"],
+                        font=dict(color=theme["text"], family="Inter, sans-serif"),
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                        margin=dict(l=56, r=20, t=52, b=45),
+                    )
+                    st.plotly_chart(fig_tcum, use_container_width=True, key="constructor_cum_chart")
+                else:
+                    st.plotly_chart(
+                        charts.build_constructor_share_plotly(c_standings, theme, c_season),
+                        use_container_width=True,
+                        key="constructor_share_chart",
+                    )
+
+                c_export_df = pd.DataFrame([
+                    {
+                        "Constructor": tname,
+                        "Drivers": ", ".join(c_summary.get(tname, {}).get("drivers", [])),
+                        "Wins": c_summary.get(tname, {}).get("wins", 0),
+                        "Podiums": c_summary.get(tname, {}).get("podiums", 0),
+                        "1-2 Finishes": c_summary.get(tname, {}).get("one_twos", 0),
+                        "Points": c_summary.get(tname, {}).get("points", 0),
+                        "Races": c_summary.get(tname, {}).get("races", 0),
+                    }
+                    for tname in picked_teams
+                ])
+                st.download_button(
+                    label="📥 Download Constructor Comparison (CSV)",
+                    data=c_export_df.to_csv(index=False).encode("utf-8"),
+                    file_name=f"f1_constructors_{c_season}.csv",
+                    mime="text/csv",
+                )
+        except Exception as e:
+            st.error(f"Couldn't load constructor data for {c_season}. Details: {e}")
 
 # TAB 2: All-Time Driver Career Stats & Head-to-Head Career Comparison
 with tab_career:
@@ -1779,9 +2076,15 @@ with tab_trackmap:
     except Exception as e:
         st.error(f"Couldn't load track map. Details: {e}")
 
-# TAB 4: Telemetry & Tire Strategy (OpenF1)
+# TAB 4: Telemetry & Tire Strategy (OpenF1) + Pit Stop Simulator
 with tab_strategy:
-    st.caption("Compare lap speed traces, track dominance mini-sectors, tire stints, and simulate pit strategies.")
+    st.caption("Synchronized lap telemetry, tire strategy, clean race pace distribution, and interactive pit strategy simulator.")
+
+    session_key = None
+    drivers: dict = {}
+    classification: list[int] = []
+    is_cancelled_st = False
+
     try:
         s1, s2, s3 = st.columns([1, 2, 1.3])
         with s1:
@@ -1807,205 +2110,364 @@ with tab_strategy:
                     )
                 session_key = s_map[s_name]
                 if (st_year, raw_m_name) in CANCELLED_RACES:
+                    is_cancelled_st = True
                     st.warning(f"⚠️ **Race Cancelled:** {CANCELLED_RACES[(st_year, raw_m_name)]}")
                 else:
                     drivers = get_session_drivers(session_key)
                     classification = get_session_classification(session_key)
-                    ordered_nums = [n for n in classification if n in drivers] + [n for n in drivers if n not in classification]
-                    label_to_num = {
-                        f"{drivers[k].get('name_acronym', k)} — {openf1_api._format_driver_name(drivers[k].get('full_name'), str(k))}": k
-                        for k in ordered_nums
-                    }
-                    picked = st.multiselect(
-                        "Pick up to 2 drivers for telemetry comparison",
-                        options=list(label_to_num.keys()),
-                        default=list(label_to_num.keys())[:2],
-                        max_selections=2,
-                    )
-                    if picked:
-                        driver_laps_map = {lbl: get_driver_laps(session_key, label_to_num[lbl]) for lbl in picked}
-                        common_laps = sorted(
-                            set.intersection(*(set(m.keys()) for m in driver_laps_map.values()))
-                        ) if all(driver_laps_map.values()) else []
+    except Exception as e:
+        st.error(f"Couldn't load session list. Details: {e}")
 
-                        lap_options = ["Fastest Lap"] + [f"Lap {n}" for n in common_laps]
+    sub_tel, sub_pace, sub_sim = st.tabs([
+        "⚡ Lap Telemetry",
+        "🛞 Tire Strategy & Race Pace",
+        "🔧 Pit Stop Simulator",
+    ])
+
+    # --- SUB-TAB 4A: Synchronized Lap Telemetry ---
+    with sub_tel:
+        if not session_key or is_cancelled_st:
+            st.info("Select an active session above to inspect lap telemetry.")
+        else:
+            try:
+                ordered_nums = [n for n in classification if n in drivers] + [n for n in drivers if n not in classification]
+                label_to_num = {
+                    f"{drivers[k].get('name_acronym', k)} — {openf1_api._format_driver_name(drivers[k].get('full_name'), str(k))}": k
+                    for k in ordered_nums
+                }
+                picked = st.multiselect(
+                    "Pick up to 2 drivers for telemetry comparison",
+                    options=list(label_to_num.keys()),
+                    default=list(label_to_num.keys())[:2],
+                    max_selections=2,
+                )
+                if picked:
+                    driver_laps_map = {lbl: get_driver_laps(session_key, label_to_num[lbl]) for lbl in picked}
+                    common_laps = sorted(
+                        set.intersection(*(set(m.keys()) for m in driver_laps_map.values()))
+                    ) if all(driver_laps_map.values()) else []
+
+                    lap_options = ["Fastest Lap"] + [f"Lap {n}" for n in common_laps]
+                    tl1, tl2 = st.columns([2, 1.5])
+                    with tl1:
                         chosen_lap_opt = st.selectbox("Select Lap to Compare", options=lap_options, key="st_lap_choice")
+                    with tl2:
+                        tel_view_mode = st.selectbox(
+                            "Telemetry Channels",
+                            ["📊 Full (Speed · Thr/Brk · Gear)", "🏎️ Speed Trace Only"],
+                            key="st_tel_mode",
+                        )
 
-                        traces = []
-                        first_lap_meta = None
-                        used_trace_colors: set[str] = set()
-                        for idx_p, lbl in enumerate(picked):
-                            d_num = label_to_num[lbl]
-                            if chosen_lap_opt == "Fastest Lap":
-                                lap = get_driver_fastest_lap(session_key, d_num)
-                            else:
-                                lap_no = int(chosen_lap_opt.replace("Lap ", ""))
-                                lap = driver_laps_map[lbl].get(lap_no)
+                    traces = []
+                    first_lap_meta = None
+                    used_trace_colors: set[str] = set()
+                    for idx_p, lbl in enumerate(picked):
+                        d_num = label_to_num[lbl]
+                        if chosen_lap_opt == "Fastest Lap":
+                            lap = get_driver_fastest_lap(session_key, d_num)
+                        else:
+                            lap_no = int(chosen_lap_opt.replace("Lap ", ""))
+                            lap = driver_laps_map[lbl].get(lap_no)
 
-                            if lap:
-                                tel = get_lap_telemetry(session_key, d_num, lap["date_start"], lap["lap_duration"])
-                                col_hex = drivers[d_num].get("team_colour")
-                                color = f"#{col_hex}".upper() if col_hex else FALLBACK_PALETTE[idx_p]
-                                if color in used_trace_colors:
-                                    color = "#38BDF8" if color != "#38BDF8" else "#F59E0B"
-                                used_trace_colors.add(color)
-                                traces.append({
-                                    "label": lbl.split(" — ")[0],
-                                    "data": tel,
-                                    "color": color,
-                                    "lap_duration": lap.get("lap_duration"),
-                                    "lap_number": lap.get("lap_number"),
-                                })
-                                if first_lap_meta is None:
-                                    first_lap_meta = (d_num, lap)
+                        if lap:
+                            tel = get_lap_telemetry(session_key, d_num, lap["date_start"], lap["lap_duration"])
+                            col_hex = drivers[d_num].get("team_colour")
+                            color = f"#{col_hex}".upper() if col_hex else FALLBACK_PALETTE[idx_p]
+                            if color in used_trace_colors or any(_colors_too_close(color, c) for c in used_trace_colors):
+                                color = "#38BDF8" if color != "#38BDF8" else "#F59E0B"
+                            used_trace_colors.add(color)
+                            traces.append({
+                                "label": lbl.split(" — ")[0],
+                                "data": tel,
+                                "color": color,
+                                "lap_duration": lap.get("lap_duration"),
+                                "lap_number": lap.get("lap_number"),
+                            })
+                            if first_lap_meta is None:
+                                first_lap_meta = (d_num, lap)
 
-                        if traces:
-                            st.plotly_chart(charts.build_telemetry_plotly(traces, theme), use_container_width=True)
-                            if len(traces) == 2:
-                                st.plotly_chart(charts.build_speed_delta_plotly(traces, theme), use_container_width=True)
-                                if first_lap_meta:
-                                    d0, l0 = first_lap_meta
+                    if traces:
+                        if "Full" in tel_view_mode:
+                            st.plotly_chart(
+                                charts.build_telemetry_channels_plotly(traces, theme),
+                                use_container_width=True,
+                                key="tel_channels_chart",
+                            )
+                        else:
+                            st.plotly_chart(
+                                charts.build_telemetry_plotly(traces, theme),
+                                use_container_width=True,
+                                key="tel_speed_chart",
+                            )
+                        if len(traces) == 2:
+                            st.plotly_chart(
+                                charts.build_speed_delta_plotly(traces, theme),
+                                use_container_width=True,
+                                key="tel_delta_chart",
+                            )
+                            if first_lap_meta:
+                                d0, l0 = first_lap_meta
+                                try:
+                                    trace_xy = get_lap_trace(session_key, d0, l0["date_start"], l0["lap_duration"])
+                                except Exception:
+                                    trace_xy = []
+
+                                if not trace_xy:
                                     try:
-                                        trace_xy = get_lap_trace(session_key, d0, l0["date_start"], l0["lap_duration"])
+                                        fastest_any = get_fastest_lap(session_key)
+                                        if fastest_any:
+                                            trace_xy = get_lap_trace(
+                                                session_key,
+                                                fastest_any["driver_number"],
+                                                fastest_any["date_start"],
+                                                fastest_any["lap_duration"],
+                                            )
                                     except Exception:
                                         trace_xy = []
 
-                                    if not trace_xy:
-                                        try:
-                                            fastest_any = get_fastest_lap(session_key)
-                                            if fastest_any:
-                                                trace_xy = get_lap_trace(
-                                                    session_key,
-                                                    fastest_any["driver_number"],
-                                                    fastest_any["date_start"],
-                                                    fastest_any["lap_duration"],
-                                                )
-                                        except Exception:
-                                            trace_xy = []
+                                if trace_xy:
+                                    st.plotly_chart(
+                                        charts.build_track_dominance_plotly(trace_xy, traces, theme),
+                                        use_container_width=True,
+                                        key="track_dominance_chart",
+                                    )
+                                else:
+                                    st.info("🗺️ Track GPS location data is not available for this session/lap on OpenF1.")
+            except Exception as e:
+                st.error(f"Couldn't load lap telemetry. Details: {e}")
 
-                                    if trace_xy:
-                                        st.plotly_chart(
-                                            charts.build_track_dominance_plotly(trace_xy, traces, theme),
-                                            use_container_width=True,
-                                            key="track_dominance_chart",
-                                        )
-                                    else:
-                                        st.info("🗺️ Track GPS location data is not available for this session/lap on OpenF1.")
-                    stints = get_session_stints(session_key)
-                    if stints:
-                        st.plotly_chart(
-                            charts.build_stints_plotly(stints, drivers, theme, ordered_driver_nums=classification),
-                            use_container_width=True,
-                        )
-    except Exception as e:
-        st.error(f"Couldn't load telemetry/strategy. Details: {e}")
+    # --- SUB-TAB 4B: Tire Strategy & Race Pace Distribution ---
+    with sub_pace:
+        if not session_key or is_cancelled_st:
+            st.info("Select an active session above to view tire stints and race pace.")
+        else:
+            try:
+                stints = get_session_stints(session_key)
+                if stints:
+                    st.plotly_chart(
+                        charts.build_stints_plotly(stints, drivers, theme, ordered_driver_nums=classification),
+                        use_container_width=True,
+                        key="stints_chart",
+                    )
+                else:
+                    st.info("No tire stint data available for this session.")
 
-    st.divider()
-    st.subheader("🔧 Pit Stop & Strategy Simulator")
-    st.caption("Simulate 1-stop or 2-stop tire strategies and compare total race time against a standard Medium → Hard baseline.")
+                all_laps = get_session_laps(session_key)
+                fig_pace = charts.build_race_pace_boxplot_plotly(
+                    all_laps, drivers, theme, ordered_driver_nums=classification, top_n=10
+                )
+                if fig_pace.data:
+                    st.caption("Pit-out laps and Safety Car outliers (> 107% of median lap) are automatically excluded.")
+                    st.plotly_chart(fig_pace, use_container_width=True, key="race_pace_boxplot")
+                else:
+                    st.info("Not enough clean race laps in this session to compute pace distribution.")
+            except Exception as e:
+                st.error(f"Couldn't load strategy & pace data. Details: {e}")
 
-    sim_c1, sim_c2, sim_c3 = st.columns(3)
-    with sim_c1:
-        sim_laps = st.slider("Total Race Laps", 40, 78, 57, key="sim_laps")
-    with sim_c2:
-        sim_base = st.slider("Base Lap Time (s)", 70.0, 110.0, 90.0, 0.5, key="sim_base")
-    with sim_c3:
-        sim_pit_loss = st.slider("Pit Stop Loss (s)", 18.0, 28.0, 22.0, 0.5, key="sim_pit_loss")
-
-    stops = st.radio("Number of Pit Stops", ["1-Stop", "2-Stop"], horizontal=True, key="sim_stops")
-
-    hard_color = "#64748B" if not theme["is_dark"] else "#D1D5DB"
-    COMPOUNDS = {
-        "SOFT":   {"offset": -0.60, "deg": 0.11, "cliff": 18, "color": "#E80020"},
-        "MEDIUM": {"offset":  0.00, "deg": 0.06, "cliff": 30, "color": "#EAB308"},
-        "HARD":   {"offset":  0.50, "deg": 0.03, "cliff": 45, "color": hard_color},
-    }
-    comp_names = list(COMPOUNDS.keys())
-
-    if stops == "1-Stop":
-        sc1, sc2, sc3 = st.columns(3)
-        c1_comp = sc1.selectbox("Stint 1 Tire", comp_names, index=0, key="sim_1s_c1")
-        pit1 = sc2.slider("Pit Lap", 8, sim_laps - 8, sim_laps // 2, key="sim_1s_p1")
-        c2_comp = sc3.selectbox("Stint 2 Tire", comp_names, index=2, key="sim_1s_c2")
-        plan = [(c1_comp, 1, pit1), (c2_comp, pit1 + 1, sim_laps)]
-    else:
-        sc1, sc2, sc3 = st.columns(3)
-        c1_comp = sc1.selectbox("Stint 1 Tire", comp_names, index=0, key="sim_2s_c1")
-        c2_comp = sc2.selectbox("Stint 2 Tire", comp_names, index=1, key="sim_2s_c2")
-        c3_comp = sc3.selectbox("Stint 3 Tire", comp_names, index=2, key="sim_2s_c3")
-        p_col1, p_col2 = st.columns(2)
-        pit1 = p_col1.slider("Pit 1 Lap", 8, sim_laps - 18, sim_laps // 3, key="sim_2s_p1")
-        pit2 = p_col2.slider("Pit 2 Lap", pit1 + 8, sim_laps - 6, (2 * sim_laps) // 3, key="sim_2s_p2")
-        plan = [(c1_comp, 1, pit1), (c2_comp, pit1 + 1, pit2), (c3_comp, pit2 + 1, sim_laps)]
-
-    def simulate_race(stint_plan):
-        lap_times, lap_nums, lap_comps = [], [], []
-        total_time = 0.0
-        for idx, (comp, start_l, end_l) in enumerate(stint_plan):
-            cfg = COMPOUNDS[comp]
-            for lap in range(start_l, end_l + 1):
-                age = lap - start_l
-                fuel_gain = -0.03 * lap
-                cliff_pen = 0.25 * max(0, age - cfg["cliff"]) ** 1.3
-                t = sim_base + cfg["offset"] + (cfg["deg"] * age) + cliff_pen + fuel_gain
-                if idx > 0 and lap == start_l:
-                    t += sim_pit_loss
-                total_time += t
-                lap_times.append(t)
-                lap_nums.append(lap)
-                lap_comps.append(comp)
-        return total_time, lap_nums, lap_times, lap_comps
-
-    total_sec, laps_x, times_y, comps_y = simulate_race(plan)
-
-    base_pit = sim_laps // 2
-    base_sec, _, _, _ = simulate_race([("MEDIUM", 1, base_pit), ("HARD", base_pit + 1, sim_laps)])
-    delta_vs_base = total_sec - base_sec
-
-    def fmt_race_time(sec: float) -> str:
-        hrs = int(sec // 3600)
-        mins = int((sec % 3600) // 60)
-        rem = sec % 60
-        return f"{hrs}:{mins:02d}:{rem:05.2f}"
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Estimated Race Time", fmt_race_time(total_sec))
-    m2.metric("Avg Lap Time", f"{total_sec / sim_laps:.2f} s")
-    m3.metric(
-        "vs Standard 1-Stop (M→H)",
-        f"{delta_vs_base:+.2f} s",
-        delta="Faster" if delta_vs_base < 0 else "Slower",
-        delta_color="inverse",
-    )
-
-    fig_sim = go.Figure()
-    for comp, start_l, end_l in plan:
-        xs = [l for l, c in zip(laps_x, comps_y) if start_l <= l <= end_l and c == comp]
-        ys = [t for l, t, c in zip(laps_x, times_y, comps_y) if start_l <= l <= end_l and c == comp]
-        fig_sim.add_trace(
-            go.Scatter(
-                x=xs,
-                y=ys,
-                mode="lines+markers",
-                name=f"{comp} (L{start_l}–L{end_l})",
-                line=dict(color=COMPOUNDS[comp]["color"], width=2.6),
-                marker=dict(size=5),
-                hovertemplate="Lap %{x}: <b>%{y:.2f} s</b><extra>" + comp + "</extra>",
-            )
+    # --- SUB-TAB 4C: Pit Stop & Strategy Simulator (Circuit Presets + SC/VSC) ---
+    with sub_sim:
+        st.caption(
+            "Pick a real Formula 1 circuit preset or customize parameters, add a Safety Car / VSC window, "
+            "and compare your strategy against a standard Medium → Hard 1-stop."
         )
 
-    fig_sim.update_layout(
-        title=dict(text="Simulated Lap Time & Tire Degradation", x=0.01, xanchor="left", font=dict(color=theme["text"], size=16)),
-        height=370,
-        margin=dict(l=56, r=20, t=78, b=46),
-        paper_bgcolor=theme["bg"],
-        plot_bgcolor=theme["card_bg"],
-        font=dict(color=theme["text"], family="Inter, sans-serif"),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(color=theme["text"], size=12)),
-    )
-    fig_sim.update_xaxes(title="Lap", title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]), gridcolor=theme["border"])
-    fig_sim.update_yaxes(title="Lap Time (s)", title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]), gridcolor=theme["border"])
-    st.plotly_chart(fig_sim, use_container_width=True, key="pit_sim_chart")
+        CIRCUIT_PRESETS = {
+            "⚙️ Custom":              {"laps": 57, "base": 90.0, "pit_loss": 22.0, "deg_mult": 1.00, "note": "Balanced baseline circuit"},
+            "🇮🇹 Monza":               {"laps": 53, "base": 81.5, "pit_loss": 23.5, "deg_mult": 0.75, "note": "High-speed, low tire wear, long pit lane"},
+            "🇲🇨 Monaco":              {"laps": 78, "base": 73.5, "pit_loss": 19.5, "deg_mult": 0.65, "note": "Short lap, minimal degradation, track position key"},
+            "🇧🇪 Spa-Francorchamps":   {"laps": 44, "base": 106.0, "pit_loss": 22.0, "deg_mult": 1.15, "note": "Longest lap, high-speed corners & medium-high wear"},
+            "🇬🇧 Silverstone":         {"laps": 52, "base": 89.5, "pit_loss": 21.0, "deg_mult": 1.25, "note": "High lateral loads & heavy tire degradation"},
+            "🇧🇭 Bahrain":             {"laps": 57, "base": 93.5, "pit_loss": 23.0, "deg_mult": 1.30, "note": "Abrasive tarmac — classic 2-stop degradation"},
+            "🇦🇪 Yas Marina":          {"laps": 58, "base": 87.5, "pit_loss": 21.5, "deg_mult": 0.95, "note": "Balanced twilight circuit"},
+        }
+
+        pr_c1, pr_c2 = st.columns([1.4, 1.8])
+        with pr_c1:
+            preset_name = st.selectbox("🏁 Circuit Preset", options=list(CIRCUIT_PRESETS.keys()), key="sim_preset")
+        preset_cfg = CIRCUIT_PRESETS[preset_name]
+        deg_mult = preset_cfg["deg_mult"]
+
+        # Initialize & sync sliders cleanly whenever user switches preset (prevents out-of-range slider errors on 44-lap Spa vs 78-lap Monaco)
+        if st.session_state.get("_last_sim_preset") != preset_name:
+            st.session_state["_last_sim_preset"] = preset_name
+            nl = preset_cfg["laps"]
+            st.session_state["sim_laps"] = nl
+            st.session_state["sim_base"] = preset_cfg["base"]
+            st.session_state["sim_pit_loss"] = preset_cfg["pit_loss"]
+            st.session_state["sim_1s_p1"] = nl // 2
+            st.session_state["sim_2s_p1"] = nl // 3
+            st.session_state["sim_2s_p2"] = (2 * nl) // 3
+            st.session_state["sim_sc_lap"] = nl // 2
+
+        with pr_c2:
+            sc_mode = st.selectbox(
+                "🚨 Safety Car / VSC Scenario",
+                [
+                    "🟢 Green Flag (No SC)",
+                    "🟡 Virtual Safety Car (VSC · ~40% Pit Loss Saved)",
+                    "🚗 Full Safety Car (SC · ~50% Pit Loss Saved)",
+                ],
+                key="sim_sc_mode",
+            )
+
+        st.caption(f"Preset profile: **{preset_cfg['note']}** · Tire degradation multiplier: **`{deg_mult:.2f}x`**")
+
+        sim_c1, sim_c2, sim_c3 = st.columns(3)
+        with sim_c1:
+            sim_laps = st.slider("Total Race Laps", 40, 78, key="sim_laps")
+        with sim_c2:
+            sim_base = st.slider("Base Lap Time (s)", 70.0, 110.0, step=0.5, key="sim_base")
+        with sim_c3:
+            sim_pit_loss = st.slider("Green-Flag Pit Loss (s)", 18.0, 28.0, step=0.5, key="sim_pit_loss")
+
+        sc_window: tuple[int, int] | None = None
+        sc_type = "none"
+        if "VSC" in sc_mode:
+            sc_type = "vsc"
+            st.session_state["sim_sc_lap"] = min(max(5, int(st.session_state.get("sim_sc_lap", sim_laps // 2))), sim_laps - 5)
+            sc_lap = st.slider("🟡 VSC Deployment Lap (2 neutralised laps)", 5, sim_laps - 5, key="sim_sc_lap")
+            sc_window = (sc_lap, min(sim_laps, sc_lap + 1))
+        elif "Full Safety Car" in sc_mode:
+            sc_type = "sc"
+            st.session_state["sim_sc_lap"] = min(max(5, int(st.session_state.get("sim_sc_lap", sim_laps // 2))), sim_laps - 6)
+            sc_lap = st.slider("🚗 Safety Car Deployment Lap (4 neutralised laps)", 5, sim_laps - 6, key="sim_sc_lap")
+            sc_window = (sc_lap, min(sim_laps, sc_lap + 3))
+
+        stops = st.radio("Number of Pit Stops", ["1-Stop", "2-Stop"], horizontal=True, key="sim_stops")
+
+        hard_color = "#64748B" if not theme["is_dark"] else "#D1D5DB"
+        COMPOUNDS = {
+            "SOFT":   {"offset": -0.60, "deg": 0.11 * deg_mult, "cliff": max(12, int(round(18 / max(deg_mult, 0.6)))), "color": "#E80020"},
+            "MEDIUM": {"offset":  0.00, "deg": 0.06 * deg_mult, "cliff": max(20, int(round(30 / max(deg_mult, 0.6)))), "color": "#EAB308"},
+            "HARD":   {"offset":  0.50, "deg": 0.03 * deg_mult, "cliff": max(32, int(round(45 / max(deg_mult, 0.6)))), "color": hard_color},
+        }
+        comp_names = list(COMPOUNDS.keys())
+
+        if stops == "1-Stop":
+            st.session_state["sim_1s_p1"] = min(max(8, int(st.session_state.get("sim_1s_p1", sim_laps // 2))), sim_laps - 8)
+            sc1, sc2, sc3 = st.columns(3)
+            c1_comp = sc1.selectbox("Stint 1 Tire", comp_names, index=0, key="sim_1s_c1")
+            pit1 = sc2.slider("Pit Lap", 8, sim_laps - 8, key="sim_1s_p1")
+            c2_comp = sc3.selectbox("Stint 2 Tire", comp_names, index=2, key="sim_1s_c2")
+            plan = [(c1_comp, 1, pit1), (c2_comp, pit1 + 1, sim_laps)]
+        else:
+            st.session_state["sim_2s_p1"] = min(max(8, int(st.session_state.get("sim_2s_p1", sim_laps // 3))), sim_laps - 18)
+            sc1, sc2, sc3 = st.columns(3)
+            c1_comp = sc1.selectbox("Stint 1 Tire", comp_names, index=0, key="sim_2s_c1")
+            c2_comp = sc2.selectbox("Stint 2 Tire", comp_names, index=1, key="sim_2s_c2")
+            c3_comp = sc3.selectbox("Stint 3 Tire", comp_names, index=2, key="sim_2s_c3")
+            p_col1, p_col2 = st.columns(2)
+            pit1 = p_col1.slider("Pit 1 Lap", 8, sim_laps - 18, key="sim_2s_p1")
+            st.session_state["sim_2s_p2"] = min(max(pit1 + 8, int(st.session_state.get("sim_2s_p2", (2 * sim_laps) // 3))), sim_laps - 6)
+            pit2 = p_col2.slider("Pit 2 Lap", pit1 + 8, sim_laps - 6, key="sim_2s_p2")
+            plan = [(c1_comp, 1, pit1), (c2_comp, pit1 + 1, pit2), (c3_comp, pit2 + 1, sim_laps)]
+
+        def simulate_race(stint_plan):
+            lap_times, lap_nums, lap_comps = [], [], []
+            total_time = 0.0
+            cheap_stops = 0
+            for idx, (comp, start_l, end_l) in enumerate(stint_plan):
+                cfg = COMPOUNDS[comp]
+                eff_age = 0.0
+                for lap in range(start_l, end_l + 1):
+                    in_sc = sc_window is not None and (sc_window[0] <= lap <= sc_window[1])
+                    fuel_gain = -0.03 * lap
+                    cliff_pen = 0.25 * max(0.0, eff_age - cfg["cliff"]) ** 1.3
+                    t = sim_base + cfg["offset"] + (cfg["deg"] * eff_age) + cliff_pen + fuel_gain
+
+                    if in_sc:
+                        if sc_type == "vsc":
+                            t *= 1.22
+                        elif sc_type == "sc":
+                            t *= 1.38
+
+                    if idx > 0 and lap == start_l:
+                        pit_lap_prev = lap - 1
+                        pit_under_sc = sc_window is not None and (
+                            (sc_window[0] <= lap <= sc_window[1]) or (sc_window[0] <= pit_lap_prev <= sc_window[1])
+                        )
+                        if pit_under_sc and sc_type == "vsc":
+                            t += sim_pit_loss * 0.60
+                            cheap_stops += 1
+                        elif pit_under_sc and sc_type == "sc":
+                            t += sim_pit_loss * 0.50
+                            cheap_stops += 1
+                        else:
+                            t += sim_pit_loss
+
+                    total_time += t
+                    lap_times.append(t)
+                    lap_nums.append(lap)
+                    lap_comps.append(comp)
+                    eff_age += (0.35 if (in_sc and sc_type == "vsc") else (0.20 if (in_sc and sc_type == "sc") else 1.0))
+            return total_time, lap_nums, lap_times, lap_comps, cheap_stops
+
+        total_sec, laps_x, times_y, comps_y, cheap_stops = simulate_race(plan)
+
+        base_pit = sim_laps // 2
+        base_sec, _, _, _, _ = simulate_race([("MEDIUM", 1, base_pit), ("HARD", base_pit + 1, sim_laps)])
+        delta_vs_base = total_sec - base_sec
+
+        def fmt_race_time(sec: float) -> str:
+            hrs = int(sec // 3600)
+            mins = int((sec % 3600) // 60)
+            rem = sec % 60
+            return f"{hrs}:{mins:02d}:{rem:05.2f}"
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Estimated Race Time", fmt_race_time(total_sec))
+        m2.metric("Avg Lap Time", f"{total_sec / sim_laps:.2f} s")
+        m3.metric(
+            "vs Standard 1-Stop (M→H)",
+            f"{delta_vs_base:+.2f} s",
+            delta="Faster" if delta_vs_base < 0 else "Slower",
+            delta_color="inverse",
+        )
+        if cheap_stops > 0:
+            saved_pct = 50 if sc_type == "sc" else 40
+            st.success(f"⚡ Strategic advantage: **{cheap_stops} pit stop(s)** timed under {sc_type.upper()} (~{saved_pct}% pit loss saved)!")
+
+        fig_sim = go.Figure()
+        if sc_window is not None:
+            sc_lbl = "SAFETY CAR" if sc_type == "sc" else "VSC"
+            fig_sim.add_vrect(
+                x0=sc_window[0] - 0.5,
+                x1=sc_window[1] + 0.5,
+                fillcolor="rgba(234, 179, 8, 0.22)",
+                line_width=1,
+                line_color="#EAB308",
+                annotation_text=sc_lbl,
+                annotation_position="top left",
+                annotation_font=dict(color="#EAB308", size=11),
+            )
+
+        for comp, start_l, end_l in plan:
+            xs = [l for l, c in zip(laps_x, comps_y) if start_l <= l <= end_l and c == comp]
+            ys = [t for l, t, c in zip(laps_x, times_y, comps_y) if start_l <= l <= end_l and c == comp]
+            fig_sim.add_trace(
+                go.Scatter(
+                    x=xs,
+                    y=ys,
+                    mode="lines+markers",
+                    name=f"{comp} (L{start_l}–L{end_l})",
+                    line=dict(color=COMPOUNDS[comp]["color"], width=2.6),
+                    marker=dict(size=5),
+                    hovertemplate="Lap %{x}: <b>%{y:.2f} s</b><extra>" + comp + "</extra>",
+                )
+            )
+
+        fig_sim.update_layout(
+            title=dict(text="Simulated Lap Time & Tire Degradation", x=0.01, xanchor="left", font=dict(color=theme["text"], size=16)),
+            height=380,
+            margin=dict(l=56, r=20, t=78, b=46),
+            paper_bgcolor=theme["bg"],
+            plot_bgcolor=theme["card_bg"],
+            font=dict(color=theme["text"], family="Inter, sans-serif"),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(color=theme["text"], size=12)),
+        )
+        fig_sim.update_xaxes(title="Lap", title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]), gridcolor=theme["border"])
+        fig_sim.update_yaxes(title="Lap Time (s)", title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]), gridcolor=theme["border"])
+        st.plotly_chart(fig_sim, use_container_width=True, key="pit_sim_chart")
 
 # TAB 5: Current Standings
 with tab_current:
@@ -2217,10 +2679,14 @@ with tab_predict:
     except Exception as e:
         st.error(f"Couldn't build prediction. Details: {e}")
 
-# TAB 7: F1 Arcade (Lights Out + Guess the Circuit)
+# TAB 7: F1 Arcade (Lights Out + Guess the Circuit + Guess the Driver)
 with tab_arcade:
-    st.caption("Test your race start reflexes and Formula 1 circuit recognition!")
-    game_lights, game_circuit = st.tabs(["🚦 Lights Out!", "🗺️ Guess the Circuit"])
+    st.caption("Test your race start reflexes, circuit recognition, and F1 driver knowledge!")
+    game_lights, game_circuit, game_driver = st.tabs([
+        "🚦 Lights Out!",
+        "🗺️ Guess the Circuit",
+        "🕵️ Guess the Driver",
+    ])
 
     # --- GAME 1: Lights Out! (Client-side JS for true millisecond accuracy) ---
     with game_lights:
@@ -2349,7 +2815,7 @@ with tab_arcade:
         """
         components.html(lights_html, height=365)
 
-    # --- GAME 2: Guess the Circuit (OpenF1 Silhouette Quiz) ---
+    # --- GAME 2: Guess the Circuit (OpenF1 Silhouette Quiz · Multi-Season + Difficulty + Hint) ---
     with game_circuit:
         if "quiz_best" not in st.session_state:
             st.session_state.quiz_best = 0
@@ -2363,11 +2829,50 @@ with tab_arcade:
             st.session_state.quiz_answered = False
         if "quiz_is_correct" not in st.session_state:
             st.session_state.quiz_is_correct = None
+        if "quiz_hint_shown" not in st.session_state:
+            st.session_state.quiz_hint_shown = False
+
+        diff_col, _ = st.columns([2, 2])
+        with diff_col:
+            circuit_diff = st.radio(
+                "Difficulty",
+                ["🟢 Normal", "🔥 Hard (Rotated / Mirrored)"],
+                horizontal=True,
+                key="circuit_difficulty",
+            )
+
+        CIRCUIT_HINTS = {
+            "Bahrain Grand Prix": "Middle East · Night Permanent Circuit · 15 corners · 5.41 km · Abrasive desert tarmac & heavy braking zones",
+            "Saudi Arabian Grand Prix": "Middle East · Night Street Circuit · 27 corners · 6.17 km · Ultra-fast blind sweeping walls",
+            "Australian Grand Prix": "Asia-Pacific · Semi-Permanent Park Circuit · 14 corners · 5.28 km · Fast lakeside chicanes",
+            "Japanese Grand Prix": "Asia-Pacific · Permanent Circuit · 18 corners · 5.81 km · Iconic figure-8 layout with S-curves",
+            "Chinese Grand Prix": "Asia-Pacific · Permanent Circuit · 16 corners · 5.45 km · Endless snail-shell Turn 1 & massive back straight",
+            "Miami Grand Prix": "Americas · Street / Stadium Circuit · 19 corners · 5.41 km · Tight technical sector before long back straight",
+            "Emilia Romagna Grand Prix": "Europe · Permanent Circuit · 19 corners · 4.91 km · Old-school narrow kerbs & flowing chicanes",
+            "Monaco Grand Prix": "Europe · Street Circuit · 19 corners · 3.34 km · Shortest, tightest, slowest track on the calendar",
+            "Canadian Grand Prix": "Americas · Semi-Permanent Island Circuit · 14 corners · 4.36 km · Heavy stop-go chicanes & famous final wall",
+            "Spanish Grand Prix": "Europe · Permanent Circuit · 14 corners · 4.66 km · Classic aerodynamic benchmark with long sweeping right-handers",
+            "Austrian Grand Prix": "Europe · Permanent Circuit · 10 corners · 4.32 km · Very short lap (~1:05) with steep uphill braking zones",
+            "British Grand Prix": "Europe · Permanent Circuit · 18 corners · 5.89 km · High-speed flowing corners (Maggotts & Becketts)",
+            "Hungarian Grand Prix": "Europe · Permanent Circuit · 14 corners · 4.38 km · Twisty, high-downforce, 'Monaco without walls'",
+            "Belgian Grand Prix": "Europe · Permanent Circuit · 19 corners · 7.00 km · Longest track on the calendar with huge elevation changes",
+            "Dutch Grand Prix": "Europe · Permanent Circuit · 14 corners · 4.26 km · Steep banked corners nestled in coastal dunes",
+            "Italian Grand Prix": "Europe · Permanent Circuit · 11 corners · 5.79 km · 'Temple of Speed' — ultra-low downforce & 3 chicanes",
+            "Azerbaijan Grand Prix": "Eurasia · Street Circuit · 20 corners · 6.00 km · 90° city corners, narrow castle section & 2.2 km flat-out blast",
+            "Singapore Grand Prix": "Asia-Pacific · Night Street Circuit · 19 corners · 4.94 km · Humid, bumpy, physically toughest night race",
+            "United States Grand Prix": "Americas · Permanent Circuit · 20 corners · 5.51 km · Steep uphill Turn 1 & flowing sector-1 esses",
+            "Mexico City Grand Prix": "Americas · Permanent Circuit · 17 corners · 4.30 km · High altitude (2,200 m), huge main straight & stadium section",
+            "São Paulo Grand Prix": "Americas · Permanent Circuit · 15 corners · 4.31 km · Counter-clockwise, short lap & undulating infield",
+            "Las Vegas Grand Prix": "Americas · Night Street Circuit · 17 corners · 6.20 km · Freezing night tarmac & massive flat-out boulevard straight",
+            "Qatar Grand Prix": "Middle East · Night Permanent Circuit · 16 corners · 5.42 km · Non-stop medium/high-speed MotoGP-style sweepers",
+            "Abu Dhabi Grand Prix": "Middle East · Twilight Permanent Circuit · 16 corners · 5.28 km · Two long straights & hotel-underpass final sector",
+        }
 
         def load_new_circuit():
             st.session_state.quiz_answered = False
             st.session_state.quiz_is_correct = None
-            year = 2025
+            st.session_state.quiz_hint_shown = False
+            year = random.choice([2023, 2024, 2025])
             try:
                 meetings = [m for m in get_meetings(year) if "testing" not in m.get("meeting_name", "").lower()]
             except Exception:
@@ -2377,7 +2882,7 @@ with tab_arcade:
                 st.session_state.quiz_round = None
                 return
 
-            for _ in range(5):
+            for _ in range(6):
                 try:
                     target = random.choice(meetings)
                     sessions = get_sessions_for_meeting(target["meeting_key"])
@@ -2397,11 +2902,26 @@ with tab_arcade:
                     )
                     options = distractors + [target["meeting_name"]]
                     random.shuffle(options)
+
+                    is_hard = "Hard" in st.session_state.get("circuit_difficulty", "")
+                    angle_deg = random.choice([45, 90, 135, 180, 225, 270, 315]) if is_hard else 0
+                    mirrored = random.choice([True, False]) if is_hard else False
+
+                    lap_sec = float(fastest["lap_duration"])
+                    lap_fmt = f"{int(lap_sec // 60)}:{lap_sec % 60:05.2f}"
+                    custom_hint = CIRCUIT_HINTS.get(
+                        target["meeting_name"],
+                        f"Fastest Race Lap: ~{lap_fmt} · Season: {year}",
+                    )
+
                     st.session_state.quiz_round = {
                         "answer": target["meeting_name"],
                         "options": options,
                         "trace": trace,
                         "year": year,
+                        "hint_text": custom_hint,
+                        "angle_deg": angle_deg,
+                        "mirrored": mirrored,
                     }
                     return
                 except Exception:
@@ -2421,14 +2941,33 @@ with tab_arcade:
                     with st.spinner("Loading circuit silhouette..."):
                         load_new_circuit()
                     st.rerun()
-            st.info("Click **🚀 Start Game** above to start guessing F1 track silhouettes!")
+            st.info("Click **🚀 Start Game** above to start guessing F1 track silhouettes (2023–2025 pool)!")
         else:
             qr = st.session_state.quiz_round
             df_q = pd.DataFrame(qr["trace"])
+            xs_q = df_q["x"].astype(float).tolist()
+            ys_q = df_q["y"].astype(float).tolist()
+            if qr.get("mirrored"):
+                xs_q = [-v for v in xs_q]
+            if qr.get("angle_deg"):
+                rad = math.radians(qr["angle_deg"])
+                cos_a, sin_a = math.cos(rad), math.sin(rad)
+                rot_x = [x * cos_a - y * sin_a for x, y in zip(xs_q, ys_q)]
+                rot_y = [x * sin_a + y * cos_a for x, y in zip(xs_q, ys_q)]
+                xs_q, ys_q = rot_x, rot_y
+
+            if qr.get("angle_deg") or qr.get("mirrored"):
+                mods = []
+                if qr.get("angle_deg"):
+                    mods.append(f"Rotated {qr['angle_deg']}°")
+                if qr.get("mirrored"):
+                    mods.append("Mirrored")
+                st.caption(f"🔥 Hard Mode active: **{' · '.join(mods)}**")
+
             fig_q = go.Figure(
                 go.Scatter(
-                    x=df_q["x"],
-                    y=df_q["y"],
+                    x=xs_q,
+                    y=ys_q,
                     mode="lines",
                     line=dict(color=theme["accent"], width=7),
                     hoverinfo="skip",
@@ -2445,6 +2984,10 @@ with tab_arcade:
             )
             st.plotly_chart(fig_q, use_container_width=True, key="quiz_circuit_plot")
 
+            if st.session_state.quiz_hint_shown:
+                hint_txt = qr.get("hint_text") or CIRCUIT_HINTS.get(qr["answer"], f"Season: {qr['year']}")
+                st.info(f"💡 **Hint:** {hint_txt}")
+
             choice = st.radio(
                 "Which Grand Prix circuit is this?",
                 qr["options"],
@@ -2453,18 +2996,25 @@ with tab_arcade:
             )
 
             if not st.session_state.quiz_answered:
-                if st.button("✅ Submit Guess", key="quiz_submit"):
-                    st.session_state.quiz_answered = True
-                    if choice == qr["answer"]:
-                        st.session_state.quiz_is_correct = True
-                        st.session_state.quiz_score += 1
-                        st.session_state.quiz_streak += 1
-                        if st.session_state.quiz_score > st.session_state.quiz_best:
-                            st.session_state.quiz_best = st.session_state.quiz_score
-                    else:
-                        st.session_state.quiz_is_correct = False
-                        st.session_state.quiz_streak = 0
-                    st.rerun()
+                cb1, cb2 = st.columns([1.4, 1])
+                with cb1:
+                    if st.button("✅ Submit Guess", key="quiz_submit", use_container_width=True):
+                        st.session_state.quiz_answered = True
+                        if choice == qr["answer"]:
+                            st.session_state.quiz_is_correct = True
+                            st.session_state.quiz_score += 1
+                            st.session_state.quiz_streak += 1
+                            if st.session_state.quiz_score > st.session_state.quiz_best:
+                                st.session_state.quiz_best = st.session_state.quiz_score
+                        else:
+                            st.session_state.quiz_is_correct = False
+                            st.session_state.quiz_streak = 0
+                        st.rerun()
+                with cb2:
+                    if not st.session_state.quiz_hint_shown:
+                        if st.button("💡 Show Hint", key="quiz_hint_btn", use_container_width=True):
+                            st.session_state.quiz_hint_shown = True
+                            st.rerun()
             else:
                 res_col, btn_col = st.columns([3, 1])
                 if st.session_state.quiz_is_correct:
@@ -2481,6 +3031,137 @@ with tab_arcade:
                         with st.spinner("Restarting game..."):
                             load_new_circuit()
                         st.rerun()
+
+    # --- GAME 3: Guess the Driver (Instant F1 Mystery Dossier Quiz) ---
+    with game_driver:
+        if "drv_quiz_score" not in st.session_state:
+            st.session_state.drv_quiz_score = 0
+        if "drv_quiz_streak" not in st.session_state:
+            st.session_state.drv_quiz_streak = 0
+        if "drv_quiz_best" not in st.session_state:
+            st.session_state.drv_quiz_best = 0
+        if "drv_quiz_round" not in st.session_state:
+            st.session_state.drv_quiz_round = None
+        if "drv_quiz_answered" not in st.session_state:
+            st.session_state.drv_quiz_answered = False
+        if "drv_quiz_correct" not in st.session_state:
+            st.session_state.drv_quiz_correct = None
+        if "drv_quiz_hint" not in st.session_state:
+            st.session_state.drv_quiz_hint = False
+
+        def load_new_mystery_driver():
+            st.session_state.drv_quiz_answered = False
+            st.session_state.drv_quiz_correct = None
+            st.session_state.drv_quiz_hint = False
+            pool = f1_api.MYSTERY_DRIVERS
+            prev_id = (st.session_state.drv_quiz_round or {}).get("driver", {}).get("driver_id")
+            candidates = [d for d in pool if d["driver_id"] != prev_id] or pool
+            target = random.choice(candidates)
+            distractors = random.sample([d["name"] for d in pool if d["driver_id"] != target["driver_id"]], 3)
+            opts = distractors + [target["name"]]
+            random.shuffle(opts)
+            st.session_state.drv_quiz_round = {"driver": target, "options": opts}
+
+        if st.session_state.drv_quiz_round is None:
+            load_new_mystery_driver()
+
+        d1_m, d2_m, d3_m = st.columns(3)
+        d1_m.metric("Score", st.session_state.drv_quiz_score)
+        d2_m.metric("Streak", f"{st.session_state.drv_quiz_streak} 🔥")
+        d3_m.metric("Best", f"{st.session_state.drv_quiz_best} 🏆")
+
+        dr_round = st.session_state.drv_quiz_round
+        drv = dr_round["driver"]
+        teams_trail = "".join(f'<span class="career-chip">{t}</span>' for t in drv["teams"])
+        titles_lbl = f"{drv['titles']} 🏆" if drv["titles"] > 0 else "0"
+
+        dossier_html = (
+            f'<div class="mystery-card">'
+            f'<div class="mystery-top">'
+            f'<span style="font-family:\'Titillium Web\',sans-serif;font-size:1.15rem;font-weight:700;">🕵️ Mystery Driver Dossier</span>'
+            f'<span class="mystery-badge">{drv["nationality"]}</span>'
+            f'</div>'
+            f'<div class="mystery-grid">'
+            f'<div class="mystery-stat"><div class="mystery-stat-lbl">Active Era</div><div class="mystery-stat-val">{drv["era"]}</div></div>'
+            f'<div class="mystery-stat"><div class="mystery-stat-lbl">World Titles</div><div class="mystery-stat-val">{titles_lbl}</div></div>'
+            f'<div class="mystery-stat"><div class="mystery-stat-lbl">Wins · Podiums</div><div class="mystery-stat-val">{drv["wins"]} · {drv["podiums"]}</div></div>'
+            f'</div>'
+            f'<div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.5px;color:{theme["muted"]};margin-bottom:6px;font-weight:700;">Career Teams Trail</div>'
+            f'<div class="career-chips">{teams_trail}</div>'
+            f'</div>'
+        )
+        st.markdown(dossier_html, unsafe_allow_html=True)
+
+        if st.session_state.drv_quiz_hint:
+            st.info(f"💡 **Extra Clue:** {drv['hint']}")
+
+        drv_choice = st.radio(
+            "Who is this Formula 1 driver?",
+            dr_round["options"],
+            disabled=st.session_state.drv_quiz_answered,
+            key="drv_quiz_choice",
+        )
+
+        if not st.session_state.drv_quiz_answered:
+            db1, db2 = st.columns([1.4, 1])
+            with db1:
+                if st.button("✅ Submit Guess", key="drv_quiz_submit", use_container_width=True):
+                    st.session_state.drv_quiz_answered = True
+                    if drv_choice == drv["name"]:
+                        st.session_state.drv_quiz_correct = True
+                        st.session_state.drv_quiz_score += 1
+                        st.session_state.drv_quiz_streak += 1
+                        if st.session_state.drv_quiz_score > st.session_state.drv_quiz_best:
+                            st.session_state.drv_quiz_best = st.session_state.drv_quiz_score
+                    else:
+                        st.session_state.drv_quiz_correct = False
+                        st.session_state.drv_quiz_streak = 0
+                    st.rerun()
+            with db2:
+                if not st.session_state.drv_quiz_hint:
+                    if st.button("💡 Reveal Extra Clue", key="drv_quiz_hint_btn", use_container_width=True):
+                        st.session_state.drv_quiz_hint = True
+                        st.rerun()
+        else:
+            # Official F1 portrait reveal card
+            arcade_photo_meta = get_driver_meta_for_year(CURRENT_YEAR)
+            rev_url = arcade_photo_meta.get(drv["code"], {}).get("headshot_url") or get_driver_wiki_photo(
+                drv["driver_id"], None, drv["name"]
+            )
+            border_col = "#16A34A" if st.session_state.drv_quiz_correct else "#DC2626"
+            verdict_txt = (
+                f"✅ Correct! It's **{drv['name']}**"
+                if st.session_state.drv_quiz_correct
+                else f"❌ Wrong! The driver was **{drv['name']}**"
+            )
+            av_rev = (
+                f'<img src="{rev_url}" referrerpolicy="no-referrer" style="border:3px solid {border_col};" />'
+                if rev_url
+                else f'<div class="career-avatar-fallback" style="width:82px;height:82px;font-size:1.7rem;background:{border_col};">{drv["code"][:2]}</div>'
+            )
+            rev_html = (
+                f'<div class="mystery-reveal" style="border-left:4px solid {border_col};">'
+                f'{av_rev}'
+                f'<div>'
+                f'<div style="font-family:\'Titillium Web\',sans-serif;font-size:1.25rem;font-weight:700;">{drv["name"]}</div>'
+                f'<div style="font-size:0.86rem;color:{theme["muted"]};margin-top:4px;">{drv["hint"]}</div>'
+                f'</div></div>'
+            )
+            st.markdown(rev_html, unsafe_allow_html=True)
+
+            rc1, rc2 = st.columns([3, 1])
+            if st.session_state.drv_quiz_correct:
+                rc1.success(verdict_txt)
+                if rc2.button("➡️ Next Driver", key="drv_quiz_next", use_container_width=True):
+                    load_new_mystery_driver()
+                    st.rerun()
+            else:
+                rc1.error(verdict_txt)
+                if rc2.button("🔄 Play Again", key="drv_quiz_restart", use_container_width=True):
+                    st.session_state.drv_quiz_score = 0
+                    st.session_state.drv_quiz_streak = 0
+                    load_new_mystery_driver()
+                    st.rerun()
 
 st.markdown(
     f"""

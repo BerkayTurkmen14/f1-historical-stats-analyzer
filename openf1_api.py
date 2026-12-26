@@ -299,6 +299,11 @@ def get_driver_laps(session_key: int, driver_number: int) -> dict[int, dict]:
     }
 
 
+def get_session_laps(session_key: int) -> list[dict]:
+    """Returns all laps for a session (used for Race Pace distribution analysis)."""
+    return _get("laps", {"session_key": session_key})
+
+
 def get_driver_fastest_lap(session_key: int, driver_number: int) -> dict | None:
     """Returns the fastest valid lap for a specific driver in a session."""
     laps = _get("laps", {"session_key": session_key, "driver_number": driver_number})

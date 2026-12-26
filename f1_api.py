@@ -105,6 +105,199 @@ def get_season_race_results(season: int) -> list[dict]:
     return list(_get_season_race_results_cached(season))
 
 
+@lru_cache(maxsize=32)
+def _get_season_qualifying_cached(season: int) -> tuple[dict, ...]:
+    """Cached paginated fetch of qualifying results for a season (returns empty tuple if unavailable)."""
+    races_by_round: dict[str, dict] = {}
+    offset = 0
+    limit = 100
+    while True:
+        url = f"{BASE_URL}/{season}/qualifying.json?limit={limit}&offset={offset}"
+        try:
+            data = _request_mrdata(url)
+        except Exception:
+            break
+        races = data.get("RaceTable", {}).get("Races", [])
+        if not races:
+            break
+        for race in races:
+            rnd = race["round"]
+            if rnd not in races_by_round:
+                races_by_round[rnd] = dict(race)
+                races_by_round[rnd]["QualifyingResults"] = list(race.get("QualifyingResults", []))
+            else:
+                races_by_round[rnd]["QualifyingResults"].extend(race.get("QualifyingResults", []))
+        total = int(data.get("total", 0))
+        offset += limit
+        if offset >= total:
+            break
+    return tuple(sorted(races_by_round.values(), key=lambda r: int(r["round"])))
+
+
+def get_season_h2h_duel(season: int, code1: str, code2: str) -> dict:
+    """
+    Computes a concise season head-to-head duel between two drivers:
+      - Qualifying H2H (uses true qualifying order, falls back to grid for older eras)
+      - Race Finish H2H (across shared rounds)
+      - Avg Grid -> Finish gain/loss
+      - Fastest Laps count
+    """
+    races = get_season_race_results(season)
+    quali_races = _get_season_qualifying_cached(season)
+
+    quali_1 = quali_2 = 0
+    quali_source = "Qualifying"
+
+    if quali_races:
+        for qr in quali_races:
+            q_map = {}
+            for res in qr.get("QualifyingResults", []):
+                c = res.get("Driver", {}).get("code")
+                p = res.get("position")
+                if c and p and str(p).isdigit():
+                    q_map[c] = int(p)
+            if code1 in q_map and code2 in q_map:
+                if q_map[code1] < q_map[code2]:
+                    quali_1 += 1
+                elif q_map[code2] < q_map[code1]:
+                    quali_2 += 1
+    else:
+        quali_source = "Grid"
+
+    race_1 = race_2 = 0
+    fl_1 = fl_2 = 0
+    gains_1: list[int] = []
+    gains_2: list[int] = []
+    shared_races = 0
+
+    for race in races:
+        r_map = {}
+        g_map = {}
+        for res in race.get("Results", []):
+            c = res.get("Driver", {}).get("code")
+            if not c:
+                continue
+            p = res.get("position")
+            g = res.get("grid")
+            if p and str(p).isdigit():
+                r_map[c] = int(p)
+            if g and str(g).isdigit() and int(g) > 0:
+                g_map[c] = int(g)
+            if res.get("FastestLap", {}).get("rank") == "1":
+                if c == code1:
+                    fl_1 += 1
+                elif c == code2:
+                    fl_2 += 1
+
+        if code1 in r_map and code1 in g_map:
+            gains_1.append(g_map[code1] - r_map[code1])
+        if code2 in r_map and code2 in g_map:
+            gains_2.append(g_map[code2] - r_map[code2])
+
+        if code1 in r_map and code2 in r_map:
+            shared_races += 1
+            if r_map[code1] < r_map[code2]:
+                race_1 += 1
+            elif r_map[code2] < r_map[code1]:
+                race_2 += 1
+
+        if quali_source == "Grid" and code1 in g_map and code2 in g_map:
+            if g_map[code1] < g_map[code2]:
+                quali_1 += 1
+            elif g_map[code2] < g_map[code1]:
+                quali_2 += 1
+
+    return {
+        "quali_1": quali_1,
+        "quali_2": quali_2,
+        "quali_source": quali_source,
+        "race_1": race_1,
+        "race_2": race_2,
+        "avg_gain_1": round(sum(gains_1) / len(gains_1), 2) if gains_1 else 0.0,
+        "avg_gain_2": round(sum(gains_2) / len(gains_2), 2) if gains_2 else 0.0,
+        "fastest_laps_1": fl_1,
+        "fastest_laps_2": fl_2,
+        "shared_races": shared_races,
+    }
+
+
+def get_constructor_stats_summary(season: int) -> dict[str, dict]:
+    """
+    Aggregates per-constructor season stats (wins, podiums, 1-2 finishes, points,
+    races, and driver lineup) keyed by constructor name.
+    """
+    races = get_season_race_results(season)
+    standings = get_constructor_standings(season)
+    official_pts = {s["Constructor"]["name"]: float(s.get("points", 0) or 0) for s in standings}
+    stats: dict[str, dict] = {}
+
+    for race in races:
+        per_team_positions: dict[str, list[int]] = {}
+        for res in race.get("Results", []):
+            cname = res.get("Constructor", {}).get("name")
+            if not cname:
+                continue
+            entry = stats.setdefault(
+                cname,
+                {
+                    "name": cname,
+                    "wins": 0,
+                    "podiums": 0,
+                    "one_twos": 0,
+                    "points": 0.0,
+                    "races": 0,
+                    "drivers": [],
+                },
+            )
+            entry["points"] += float(res.get("points", 0) or 0)
+            drv = res.get("Driver", {})
+            d_lbl = drv.get("code") or drv.get("familyName", "")
+            if d_lbl and d_lbl not in entry["drivers"]:
+                entry["drivers"].append(d_lbl)
+            pos = str(res.get("position", ""))
+            if pos.isdigit():
+                p = int(pos)
+                per_team_positions.setdefault(cname, []).append(p)
+                if p == 1:
+                    entry["wins"] += 1
+                if p <= 3:
+                    entry["podiums"] += 1
+
+        for cname, plist in per_team_positions.items():
+            stats[cname]["races"] += 1
+            if 1 in plist and 2 in plist:
+                stats[cname]["one_twos"] += 1
+
+    # Prefer official standings total points (includes Sprint points in modern eras)
+    for cname, entry in stats.items():
+        if cname in official_pts and official_pts[cname] > 0:
+            entry["points"] = official_pts[cname]
+
+    return stats
+
+
+def get_constructor_cumulative_points(season: int) -> dict[str, list[tuple[int, float, str]]]:
+    """Returns per-constructor cumulative GP points as [(round, cumulative_pts, race_name), ...]."""
+    races = get_season_race_results(season)
+    totals: dict[str, float] = {}
+    cumulative: dict[str, list[tuple[int, float, str]]] = {}
+
+    for race in races:
+        rnd = int(race["round"])
+        r_name = race["raceName"]
+        round_pts: dict[str, float] = {}
+        for res in race.get("Results", []):
+            cname = res.get("Constructor", {}).get("name")
+            if cname:
+                round_pts[cname] = round_pts.get(cname, 0.0) + float(res.get("points", 0) or 0)
+        for cname, pts in round_pts.items():
+            totals[cname] = totals.get(cname, 0.0) + pts
+        for cname in totals:
+            cumulative.setdefault(cname, []).append((rnd, totals[cname], r_name))
+
+    return cumulative
+
+
 def get_season_positions(season: int) -> dict[str, list[tuple[int, int, str]]]:
     """Returns per-driver finishing positions as [(round, pos, race_name), ...]."""
     races = get_season_race_results(season)
@@ -851,3 +1044,175 @@ def get_driver_bio(driver_id: str, driver_name: str, career: list[dict]) -> str:
         f"Over that span, the driver scored {total_pts:.0f} points and {total_wins} race wins, "
         f"most recently driving for {latest_team}."
     )
+
+
+MYSTERY_DRIVERS = [
+    {
+        "driver_id": "hamilton", "code": "HAM", "name": "Lewis Hamilton",
+        "nationality": "🇬🇧 British", "era": "2007 – Present", "titles": 7,
+        "wins": 106, "podiums": 209, "teams": ["McLaren", "Mercedes", "Ferrari"],
+        "hint": "Won his maiden title in dramatic fashion at Interlagos 2008 before moving to Ferrari in 2025.",
+    },
+    {
+        "driver_id": "michael_schumacher", "code": "MSC", "name": "Michael Schumacher",
+        "nationality": "🇩🇪 German", "era": "1991 – 2012", "titles": 7,
+        "wins": 91, "podiums": 155, "teams": ["Jordan", "Benetton", "Ferrari", "Mercedes"],
+        "hint": "Captured 5 consecutive World Championships with Ferrari between 2000 and 2004.",
+    },
+    {
+        "driver_id": "max_verstappen", "code": "VER", "name": "Max Verstappen",
+        "nationality": "🇳🇱 Dutch", "era": "2015 – Present", "titles": 4,
+        "wins": 71, "podiums": 124, "teams": ["Toro Rosso", "Red Bull Racing"],
+        "hint": "Became the youngest race winner in F1 history at the 2016 Spanish Grand Prix aged 18.",
+    },
+    {
+        "driver_id": "senna", "code": "SEN", "name": "Ayrton Senna",
+        "nationality": "🇧🇷 Brazilian", "era": "1984 – 1994", "titles": 3,
+        "wins": 41, "podiums": 80, "teams": ["Toleman", "Team Lotus", "McLaren", "Williams"],
+        "hint": "Master of Monaco (6 wins) and famous for his legendary qualifying speed and rivalry with Prost.",
+    },
+    {
+        "driver_id": "prost", "code": "PRO", "name": "Alain Prost",
+        "nationality": "🇫🇷 French", "era": "1980 – 1993", "titles": 4,
+        "wins": 51, "podiums": 106, "teams": ["McLaren", "Renault", "Ferrari", "Williams"],
+        "hint": "Nicknamed 'The Professor' for his smooth, strategic racecraft across four iconic constructors.",
+    },
+    {
+        "driver_id": "vettel", "code": "VET", "name": "Sebastian Vettel",
+        "nationality": "🇩🇪 German", "era": "2007 – 2022", "titles": 4,
+        "wins": 53, "podiums": 122, "teams": ["BMW Sauber", "Toro Rosso", "Red Bull Racing", "Ferrari", "Aston Martin"],
+        "hint": "Became Formula 1's youngest-ever World Champion in 2010 and won 9 straight races in 2013.",
+    },
+    {
+        "driver_id": "fangio", "code": "FAN", "name": "Juan Manuel Fangio",
+        "nationality": "🇦🇷 Argentine", "era": "1950 – 1958", "titles": 5,
+        "wins": 24, "podiums": 35, "teams": ["Alfa Romeo", "Maserati", "Mercedes", "Ferrari"],
+        "hint": "Won 5 titles with four different teams and holds F1's highest-ever win percentage (~47%).",
+    },
+    {
+        "driver_id": "lauda", "code": "LAU", "name": "Niki Lauda",
+        "nationality": "🇦🇹 Austrian", "era": "1971 – 1985", "titles": 3,
+        "wins": 25, "podiums": 54, "teams": ["March", "BRM", "Ferrari", "Brabham", "McLaren"],
+        "hint": "Made a miraculous return to racing just six weeks after his fiery 1976 Nürburgring crash.",
+    },
+    {
+        "driver_id": "alonso", "code": "ALO", "name": "Fernando Alonso",
+        "nationality": "🇪🇸 Spanish", "era": "2001 – Present", "titles": 2,
+        "wins": 32, "podiums": 106, "teams": ["Minardi", "Renault", "McLaren", "Ferrari", "Alpine", "Aston Martin"],
+        "hint": "Ended Michael Schumacher's Ferrari title streak in 2005 and holds the record for most GP starts.",
+    },
+    {
+        "driver_id": "clark", "code": "CLA", "name": "Jim Clark",
+        "nationality": "🇬🇧 Scottish", "era": "1960 – 1968", "titles": 2,
+        "wins": 25, "podiums": 32, "teams": ["Team Lotus"],
+        "hint": "Spent his entire F1 career with Lotus and won both the F1 Championship and Indy 500 in 1965.",
+    },
+    {
+        "driver_id": "stewart", "code": "STE", "name": "Jackie Stewart",
+        "nationality": "🇬🇧 Scottish", "era": "1965 – 1973", "titles": 3,
+        "wins": 27, "podiums": 43, "teams": ["BRM", "Matra", "Tyrrell"],
+        "hint": "Known as 'The Flying Scot', he championed motorsport safety while winning 3 world titles.",
+    },
+    {
+        "driver_id": "hakkinen", "code": "HAK", "name": "Mika Häkkinen",
+        "nationality": "🇫🇮 Finnish", "era": "1991 – 2001", "titles": 2,
+        "wins": 20, "podiums": 51, "teams": ["Team Lotus", "McLaren"],
+        "hint": "Pulled off the famous Spa 2000 double-sided overtake past Schumacher and Zonta.",
+    },
+    {
+        "driver_id": "raikkonen", "code": "RAI", "name": "Kimi Räikkönen",
+        "nationality": "🇫🇮 Finnish", "era": "2001 – 2021", "titles": 1,
+        "wins": 21, "podiums": 103, "teams": ["Sauber", "McLaren", "Ferrari", "Lotus F1", "Alfa Romeo"],
+        "hint": "Nicknamed 'The Iceman'; remains Ferrari's most recent Drivers' World Champion (2007).",
+    },
+    {
+        "driver_id": "mansell", "code": "MAN", "name": "Nigel Mansell",
+        "nationality": "🇬🇧 British", "era": "1980 – 1995", "titles": 1,
+        "wins": 31, "podiums": 59, "teams": ["Team Lotus", "Williams", "Ferrari", "McLaren"],
+        "hint": "Known as 'Il Leone' in Italy; dominated 1992 in the active-suspension Williams FW14B.",
+    },
+    {
+        "driver_id": "piquet", "code": "PIQ", "name": "Nelson Piquet",
+        "nationality": "🇧🇷 Brazilian", "era": "1978 – 1991", "titles": 3,
+        "wins": 23, "podiums": 60, "teams": ["Ensign", "Brabham", "Williams", "Team Lotus", "Benetton"],
+        "hint": "Captured two World Championships with Brabham and a third with Williams in 1987.",
+    },
+    {
+        "driver_id": "button", "code": "BUT", "name": "Jenson Button",
+        "nationality": "🇬🇧 British", "era": "2000 – 2017", "titles": 1,
+        "wins": 15, "podiums": 50, "teams": ["Williams", "Benetton", "Renault", "BAR", "Honda", "Brawn", "McLaren"],
+        "hint": "Won the fairytale 2009 title with Brawn GP and triumphed from last place at Canada 2011.",
+    },
+    {
+        "driver_id": "rosberg", "code": "ROS", "name": "Nico Rosberg",
+        "nationality": "🇩🇪 German", "era": "2006 – 2016", "titles": 1,
+        "wins": 23, "podiums": 57, "teams": ["Williams", "Mercedes"],
+        "hint": "Matched his father Keke by winning the World Championship in 2016, then retired 5 days later.",
+    },
+    {
+        "driver_id": "leclerc", "code": "LEC", "name": "Charles Leclerc",
+        "nationality": "🇲🇨 Monégasque", "era": "2018 – Present", "titles": 0,
+        "wins": 8, "podiums": 48, "teams": ["Sauber", "Ferrari"],
+        "hint": "Achieved a lifelong dream by winning his home Monaco Grand Prix from pole position in 2024.",
+    },
+    {
+        "driver_id": "norris", "code": "NOR", "name": "Lando Norris",
+        "nationality": "🇬🇧 British", "era": "2019 – Present", "titles": 1,
+        "wins": 11, "podiums": 44, "teams": ["McLaren"],
+        "hint": "Graduated from McLaren's junior program to claim his maiden GP win in Miami 2024 and title in 2025.",
+    },
+    {
+        "driver_id": "piastri", "code": "PIA", "name": "Oscar Piastri",
+        "nationality": "🇦🇺 Australian", "era": "2023 – Present", "titles": 0,
+        "wins": 9, "podiums": 28, "teams": ["McLaren"],
+        "hint": "Won F3 and F2 titles in consecutive rookie seasons before scoring his maiden F1 win in Hungary 2024.",
+    },
+    {
+        "driver_id": "russell", "code": "RUS", "name": "George Russell",
+        "nationality": "🇬🇧 British", "era": "2019 – Present", "titles": 0,
+        "wins": 6, "podiums": 26, "teams": ["Williams", "Mercedes"],
+        "hint": "Earned the nickname 'Mr. Saturday' at Williams before taking his first GP victory at São Paulo 2022.",
+    },
+    {
+        "driver_id": "sainz", "code": "SAI", "name": "Carlos Sainz Jr.",
+        "nationality": "🇪🇸 Spanish", "era": "2015 – Present", "titles": 0,
+        "wins": 4, "podiums": 27, "teams": ["Toro Rosso", "Renault", "McLaren", "Ferrari", "Williams"],
+        "hint": "Known as 'Smooth Operator'; won Australia 2024 just two weeks after appendicitis surgery.",
+    },
+    {
+        "driver_id": "ricciardo", "code": "RIC", "name": "Daniel Ricciardo",
+        "nationality": "🇦🇺 Australian", "era": "2011 – 2024", "titles": 0,
+        "wins": 8, "podiums": 32, "teams": ["HRT", "Toro Rosso", "Red Bull Racing", "Renault", "McLaren", "RB F1 Team"],
+        "hint": "Famed for late-braking dives, the 'Shoey' podium celebration, and winning Monza 2021 for McLaren.",
+    },
+    {
+        "driver_id": "bottas", "code": "BOT", "name": "Valtteri Bottas",
+        "nationality": "🇫🇮 Finnish", "era": "2013 – Present", "titles": 0,
+        "wins": 10, "podiums": 67, "teams": ["Williams", "Mercedes", "Alfa Romeo", "Sauber"],
+        "hint": "Helped Mercedes clinch five consecutive Constructors' titles from 2017 to 2021.",
+    },
+    {
+        "driver_id": "perez", "code": "PER", "name": "Sergio Pérez",
+        "nationality": "🇲🇽 Mexican", "era": "2011 – Present", "titles": 0,
+        "wins": 6, "podiums": 39, "teams": ["Sauber", "McLaren", "Force India", "Racing Point", "Red Bull Racing"],
+        "hint": "Won the 2020 Sakhir GP from last place on Lap 1 and earned the nickname 'Minister of Defence'.",
+    },
+    {
+        "driver_id": "hunt", "code": "HUN", "name": "James Hunt",
+        "nationality": "🇬🇧 British", "era": "1973 – 1979", "titles": 1,
+        "wins": 10, "podiums": 23, "teams": ["Hesketh", "McLaren", "Wolf"],
+        "hint": "Won the legendary rain-soaked 1976 title decider at Fuji by a single point over Niki Lauda.",
+    },
+    {
+        "driver_id": "damon_hill", "code": "HIL", "name": "Damon Hill",
+        "nationality": "🇬🇧 British", "era": "1992 – 1999", "titles": 1,
+        "wins": 22, "podiums": 42, "teams": ["Brabham", "Williams", "Arrows", "Jordan"],
+        "hint": "Became the first son of an F1 World Champion to win the title himself in 1996.",
+    },
+    {
+        "driver_id": "antonelli", "code": "ANT", "name": "Andrea Kimi Antonelli",
+        "nationality": "🇮🇹 Italian", "era": "2025 – Present", "titles": 1,
+        "wins": 10, "podiums": 21, "teams": ["Mercedes"],
+        "hint": "Promoted straight from F2 to replace Lewis Hamilton at Mercedes as an 18-year-old prodigy.",
+    },
+]
