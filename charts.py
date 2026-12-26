@@ -213,10 +213,10 @@ def build_career_plotly(
             fig.add_annotation(
                 x=yr,
                 y=float(row["points"]),
-                text="🏆",
+                text="★",
                 showarrow=False,
-                yshift=18,
-                font=dict(size=18),
+                yshift=16,
+                font=dict(size=18, color="#F59E0B"),
             )
     _apply_plotly_theme(fig, theme, f"{driver_name} — Points per Season")
     fig.update_layout(
@@ -286,10 +286,10 @@ def build_career_wins_podiums_plotly(
             fig.add_annotation(
                 x=yr,
                 y=top_y,
-                text="🏆",
+                text="★",
                 showarrow=False,
-                yshift=18,
-                font=dict(size=18),
+                yshift=16,
+                font=dict(size=18, color="#F59E0B"),
             )
 
     _apply_plotly_theme(fig, theme, f"{driver_name} — Wins & Podiums per Season")
@@ -1722,7 +1722,7 @@ def build_speed_delta_plotly(traces: list[dict], theme: dict) -> go.Figure:
 
     fig.update_layout(
         title=dict(
-            text=f"⚡ Speed Delta: {t1['label']} vs {t2['label']} (km/h)",
+            text=f"Speed Delta: {t1['label']} vs {t2['label']} (km/h)",
             x=0.01,
             xanchor="left",
             font=dict(color=theme["text"], size=16),
@@ -1861,7 +1861,7 @@ def build_track_dominance_plotly(trace_xy: list[dict], traces: list[dict], theme
     fig.update_xaxes(visible=False)
     fig.update_layout(
         title=dict(
-            text=f"🗺️ Track Dominance: {t1['label']} {lap1_lbl} vs {t2['label']} {lap2_lbl}",
+            text=f"Track Dominance: {t1['label']} {lap1_lbl} vs {t2['label']} {lap2_lbl}",
             x=0.01,
             xanchor="left",
             font=dict(color=theme["text"], size=16),
@@ -3389,9 +3389,9 @@ def build_track_replay_3d_html(
   <div class="hud-grid" id="hudGrid"></div>
   <div class="viewport" id="viewport">
     <div class="cam-bar">
-      <button class="cam-btn active" data-cam="orbit">🎥 Orbit</button>
-      <button class="cam-btn" data-cam="chase">🏎️ Chase Cam</button>
-      <button class="cam-btn" data-cam="top">🛰️ Top 3D</button>
+      <button class="cam-btn active" data-cam="orbit">Orbit</button>
+      <button class="cam-btn" data-cam="chase">Chase Cam</button>
+      <button class="cam-btn" data-cam="top">Top 3D</button>
     </div>
     <div class="hint">Drag to rotate · Scroll to zoom</div>
   </div>
@@ -3781,3 +3781,587 @@ requestAnimationFrame(tick);
 </body>
 </html>
 """
+
+
+def build_ambient_cursor_html(
+    accent_hex: str,
+    is_dark: bool,
+    mode: str = "dot_matrix",
+) -> str:
+    """
+    Mounts a GPU-friendly 60 FPS interactive <canvas> background engine onto the
+    parent Streamlit window (with a subtle soft depth aura behind it).
+    Supports 3 live selectable modes:
+      - 'dot_matrix': Interactive magnetic telemetry dot grid + click ripple
+      - 'constellation': Floating telemetry particles + dynamic cursor network
+      - 'aero_flow': F1 wind-tunnel CFD particle streamlines deflecting around cursor
+    Smoothly tracks the cursor when active and drifts autonomously when idle,
+    leaving the window, switching tabs, or hovering embedded chart/3D iframes.
+    """
+    import json
+
+    orb_opacity = 0.09 if is_dark else 0.05
+    cfg_json = json.dumps({
+        "accent": accent_hex,
+        "isDark": bool(is_dark),
+        "orbOpacity": orb_opacity,
+        "mode": mode,
+    })
+
+    return f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:0;background:transparent;">
+<script>
+(function() {{
+  const CFG = {cfg_json};
+  let pWin, pDoc;
+  try {{
+    pWin = window.parent;
+    pDoc = pWin.document;
+    if (!pDoc || !pDoc.head) return;
+  }} catch (e) {{
+    return;
+  }}
+
+  pWin.__f1AmbientCfg = CFG;
+
+  const ENGINE_VER = 3;
+  if (pWin.__f1AmbientEngineVer !== ENGINE_VER) {{
+    const oldScript = pDoc.getElementById("f1-ambient-engine-script");
+    if (oldScript) oldScript.remove();
+    const oldOrb = pDoc.getElementById("f1-ambient-spotlight-orb");
+    if (oldOrb) oldOrb.remove();
+    const oldCanvas = pDoc.getElementById("f1-ambient-canvas");
+    if (oldCanvas) oldCanvas.remove();
+
+    const s = pDoc.createElement("script");
+    s.id = "f1-ambient-engine-script";
+    s.textContent = `(function() {{
+      if (window.__f1AmbientRafId) {{
+        window.cancelAnimationFrame(window.__f1AmbientRafId);
+      }}
+      window.__f1AmbientEngineVer = 3;
+
+      const ORB_ID = "f1-ambient-spotlight-orb";
+      const CANVAS_ID = "f1-ambient-canvas";
+      const ORB_SIZE = 540;
+      const ORB_HALF = ORB_SIZE / 2;
+
+      function hexToRgb(hex) {{
+        const clean = String(hex || "#FF1E00").replace("#", "");
+        const full = clean.length === 3
+          ? clean.split("").map(c => c + c).join("")
+          : clean.padEnd(6, "0");
+        const num = parseInt(full, 16);
+        return {{
+          r: (num >> 16) & 255,
+          g: (num >> 8) & 255,
+          b: num & 255,
+        }};
+      }}
+
+      let vw = window.innerWidth || 1280;
+      let vh = window.innerHeight || 800;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function ensureNodes() {{
+        const cfg = window.__f1AmbientCfg || {{ accent: "#FF1E00", isDark: true, orbOpacity: 0.09, mode: "dot_matrix" }};
+        const host = document.querySelector('[data-testid="stAppViewContainer"]') || document.body;
+        if (!host) return {{ orb: null, canvas: null, ctx: null }};
+
+        let orb = document.getElementById(ORB_ID);
+        if (!orb) {{
+          orb = document.createElement("div");
+          orb.id = ORB_ID;
+          Object.assign(orb.style, {{
+            position: "fixed",
+            top: "0px",
+            left: "0px",
+            width: ORB_SIZE + "px",
+            height: ORB_SIZE + "px",
+            borderRadius: "50%",
+            pointerEvents: "none",
+            zIndex: "0",
+            filter: "blur(76px)",
+            willChange: "transform, opacity",
+            transition: "background 0.4s ease, opacity 0.4s ease",
+          }});
+          host.prepend(orb);
+        }} else if (orb.parentElement !== host) {{
+          host.prepend(orb);
+        }}
+
+        orb.style.background = "radial-gradient(circle, " + cfg.accent + " 0%, transparent 68%)";
+        orb.style.opacity = String(cfg.orbOpacity != null ? cfg.orbOpacity : 0.09);
+
+        let canvas = document.getElementById(CANVAS_ID);
+        if (!canvas) {{
+          canvas = document.createElement("canvas");
+          canvas.id = CANVAS_ID;
+          Object.assign(canvas.style, {{
+            position: "fixed",
+            top: "0px",
+            left: "0px",
+            width: "100vw",
+            height: "100vh",
+            pointerEvents: "none",
+            zIndex: "0",
+          }});
+          orb.insertAdjacentElement("afterend", canvas);
+        }} else if (canvas.parentElement !== host) {{
+          orb.insertAdjacentElement("afterend", canvas);
+        }}
+
+        const targetW = Math.round(vw * dpr);
+        const targetH = Math.round(vh * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {{
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }}
+
+        const ctx = canvas.getContext("2d");
+        return {{ orb, canvas, ctx }};
+      }}
+
+      window.__f1AmbientApply = ensureNodes;
+
+      // Shared focus state
+      let fx = vw * 0.56;
+      let fy = vh * 0.38;
+      let tgtX = fx;
+      let tgtY = fy;
+      let lastMouseTs = 0;
+      let mouseInside = false;
+      const ripples = [];
+
+      // Mode 2: Constellation particles
+      const netParticles = [];
+      function initNet() {{
+        netParticles.length = 0;
+        const count = 66;
+        for (let i = 0; i < count; i++) {{
+          netParticles.push({{
+            x: Math.random() * vw,
+            y: Math.random() * vh,
+            vx: (Math.random() - 0.5) * 0.55,
+            vy: (Math.random() - 0.5) * 0.55,
+            r: 1.4 + Math.random() * 1.5,
+            phase: Math.random() * Math.PI * 2,
+          }});
+        }}
+      }}
+
+      // Mode 3: F1 Aero Wind-Tunnel particles
+      const aeroParticles = [];
+      function initAero() {{
+        aeroParticles.length = 0;
+        const count = 115;
+        for (let i = 0; i < count; i++) {{
+          const laneY = ((i + 0.5) / count) * vh + (Math.random() - 0.5) * 18;
+          const baseSpeed = 1.05 + Math.random() * 1.15;
+          aeroParticles.push({{
+            x: Math.random() * vw,
+            y: laneY,
+            homeY: laneY,
+            vx: baseSpeed,
+            vy: 0,
+            baseSpeed: baseSpeed,
+            r: 1.2 + Math.random() * 1.2,
+            trail: [],
+          }});
+        }}
+      }}
+
+      initNet();
+      initAero();
+
+      function handleResize() {{
+        vw = window.innerWidth || 1280;
+        vh = window.innerHeight || 800;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        ensureNodes();
+        initNet();
+        initAero();
+      }}
+
+      function onMove(e) {{
+        if (typeof e.clientX !== "number" || typeof e.clientY !== "number") return;
+        mouseInside = true;
+        lastMouseTs = performance.now();
+        tgtX = e.clientX;
+        tgtY = e.clientY;
+      }}
+
+      function onClick(e) {{
+        if (typeof e.clientX !== "number" || typeof e.clientY !== "number") return;
+        ripples.push({{ x: e.clientX, y: e.clientY, r: 8, maxR: 260, alpha: 1.0 }});
+        if (ripples.length > 5) ripples.shift();
+
+        // Nudge constellation particles outward slightly on click
+        for (let i = 0; i < netParticles.length; i++) {{
+          const p = netParticles[i];
+          const dx = p.x - e.clientX;
+          const dy = p.y - e.clientY;
+          const d = Math.hypot(dx, dy);
+          if (d > 1 && d < 180) {{
+            const force = (1 - d / 180) * 2.2;
+            p.vx += (dx / d) * force;
+            p.vy += (dy / d) * force;
+          }}
+        }}
+        // Brief DRS boost on nearby aero particles
+        for (let i = 0; i < aeroParticles.length; i++) {{
+          const p = aeroParticles[i];
+          const d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
+          if (d < 190) {{
+            p.vx += (1 - d / 190) * 3.0;
+          }}
+        }}
+      }}
+
+      if (!window.__f1AmbientListenersV2) {{
+        window.__f1AmbientListenersV2 = true;
+        window.addEventListener("resize", handleResize, {{ passive: true }});
+        window.addEventListener("mousemove", onMove, {{ capture: true, passive: true }});
+        window.addEventListener("pointermove", onMove, {{ capture: true, passive: true }});
+        window.addEventListener("mousedown", onClick, {{ capture: true, passive: true }});
+        document.addEventListener("mouseleave", function() {{ mouseInside = false; }}, {{ passive: true }});
+        window.addEventListener("blur", function() {{ mouseInside = false; }}, {{ passive: true }});
+        document.addEventListener("visibilitychange", function() {{
+          if (document.hidden) mouseInside = false;
+        }});
+      }}
+
+      function drawDotMatrix(ctx, accent, isDark, ts) {{
+        const spacing = 17;
+        const radius = 190;
+        const baseR = 0.95;
+        const baseRgb = isDark ? "226,232,240" : "15,23,42";
+        const baseAlpha = isDark ? 0.105 : 0.09;
+        const pulse = 0.5 + 0.5 * Math.sin(ts * 0.0022);
+        const hasRipples = ripples.length > 0;
+
+        const cols = Math.ceil(vw / spacing) + 1;
+        const rows = Math.ceil(vh / spacing) + 1;
+        const activeDots = [];
+
+        // Single batched draw pass for all passive dots (fast 60 FPS even at 4,000+ dots)
+        ctx.fillStyle = "rgba(" + baseRgb + "," + baseAlpha + ")";
+        ctx.beginPath();
+
+        for (let r = 0; r < rows; r++) {{
+          const gy = r * spacing;
+          const dy = gy - fy;
+          const nearRow = Math.abs(dy) < radius;
+
+          for (let c = 0; c < cols; c++) {{
+            const gx = c * spacing;
+            let energy = 0;
+            let px = gx;
+            let py = gy;
+
+            if (nearRow) {{
+              const dx = gx - fx;
+              if (Math.abs(dx) < radius) {{
+                const dist = Math.hypot(dx, dy);
+                if (dist < radius) {{
+                  const norm = 1 - dist / radius;
+                  energy = norm * norm;
+                  if (dist > 0.5) {{
+                    const push = energy * 6.5;
+                    px += (dx / dist) * push;
+                    py += (dy / dist) * push;
+                  }}
+                }}
+              }}
+            }}
+
+            if (hasRipples) {{
+              for (let k = 0; k < ripples.length; k++) {{
+                const rp = ripples[k];
+                const rd = Math.hypot(gx - rp.x, gy - rp.y);
+                const band = Math.abs(rd - rp.r);
+                if (band < 32) {{
+                  const wave = (1 - band / 32) * rp.alpha;
+                  if (wave > energy) energy = wave;
+                }}
+              }}
+            }}
+
+            if (energy > 0.02) {{
+              activeDots.push(px, py, energy);
+            }} else {{
+              ctx.moveTo(gx + baseR, gy);
+              ctx.arc(gx, gy, baseR, 0, Math.PI * 2);
+            }}
+          }}
+        }}
+        ctx.fill();
+
+        // Draw energized magnetic & ripple dots in accent color
+        for (let i = 0; i < activeDots.length; i += 3) {{
+          const px = activeDots[i];
+          const py = activeDots[i + 1];
+          const energy = activeDots[i + 2];
+          const dotR = baseR + energy * (1.75 + pulse * 0.25);
+          const a = Math.min(0.92, baseAlpha + energy * (isDark ? 0.76 : 0.64));
+          ctx.fillStyle = "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + a.toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(px, py, dotR, 0, Math.PI * 2);
+          ctx.fill();
+        }}
+      }}
+
+      function drawConstellation(ctx, accent, isDark, ts) {{
+        const linkDist = 140;
+        const mouseLinkDist = 195;
+        const baseRgb = isDark ? "203,213,225" : "30,41,59";
+
+        for (let i = 0; i < netParticles.length; i++) {{
+          const p = netParticles[i];
+          const dx = fx - p.x;
+          const dy = fy - p.y;
+          const d = Math.hypot(dx, dy);
+
+          // Gentle magnetic swirl near focus
+          if (d > 26 && d < mouseLinkDist) {{
+            const pull = (1 - d / mouseLinkDist) * 0.018;
+            p.vx += (dx / d) * pull;
+            p.vy += (dy / d) * pull;
+          }} else if (d > 0.5 && d <= 26) {{
+            p.vx -= (dx / d) * 0.06;
+            p.vy -= (dy / d) * 0.06;
+          }}
+
+          // Soft velocity damping so particles stay calm
+          p.vx *= 0.992;
+          p.vy *= 0.992;
+          const speed = Math.hypot(p.vx, p.vy);
+          if (speed < 0.22) {{
+            p.vx += (Math.random() - 0.5) * 0.06;
+            p.vy += (Math.random() - 0.5) * 0.06;
+          }} else if (speed > 1.8) {{
+            p.vx = (p.vx / speed) * 1.8;
+            p.vy = (p.vy / speed) * 1.8;
+          }}
+
+          p.x += p.vx;
+          p.y += p.vy;
+          if (p.x < -12) p.x = vw + 12;
+          if (p.x > vw + 12) p.x = -12;
+          if (p.y < -12) p.y = vh + 12;
+          if (p.y > vh + 12) p.y = -12;
+        }}
+
+        // Draw particle-to-particle links
+        ctx.lineWidth = 0.85;
+        for (let i = 0; i < netParticles.length; i++) {{
+          const a = netParticles[i];
+          for (let j = i + 1; j < netParticles.length; j++) {{
+            const b = netParticles[j];
+            const dist = Math.hypot(a.x - b.x, a.y - b.y);
+            if (dist < linkDist) {{
+              const nearFocus = Math.min(Math.hypot(a.x - fx, a.y - fy), Math.hypot(b.x - fx, b.y - fy)) < mouseLinkDist;
+              const alpha = (1 - dist / linkDist) * (nearFocus ? (isDark ? 0.34 : 0.26) : (isDark ? 0.14 : 0.11));
+              ctx.strokeStyle = nearFocus
+                ? "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + alpha.toFixed(3) + ")"
+                : "rgba(" + baseRgb + "," + alpha.toFixed(3) + ")";
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.stroke();
+            }}
+          }}
+        }}
+
+        // Draw cursor/focus links + particles
+        for (let i = 0; i < netParticles.length; i++) {{
+          const p = netParticles[i];
+          const df = Math.hypot(p.x - fx, p.y - fy);
+          const twinkle = 0.78 + 0.22 * Math.sin(ts * 0.0025 + p.phase);
+
+          if (df < mouseLinkDist) {{
+            const la = (1 - df / mouseLinkDist) * (isDark ? 0.42 : 0.30);
+            ctx.strokeStyle = "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + la.toFixed(3) + ")";
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(fx, fy);
+            ctx.stroke();
+
+            const da = (0.45 + (1 - df / mouseLinkDist) * 0.48) * twinkle;
+            ctx.fillStyle = "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + da.toFixed(3) + ")";
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r * 1.35, 0, Math.PI * 2);
+            ctx.fill();
+          }} else {{
+            const da = (isDark ? 0.30 : 0.24) * twinkle;
+            ctx.fillStyle = "rgba(" + baseRgb + "," + da.toFixed(3) + ")";
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+          }}
+        }}
+
+        // Subtle focus node dot
+        ctx.fillStyle = "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + (isDark ? "0.65" : "0.48") + ")";
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+
+      function drawAeroFlow(ctx, accent, isDark) {{
+        const deflectR = 175;
+        const baseRgb = isDark ? "203,213,225" : "30,41,59";
+
+        for (let i = 0; i < aeroParticles.length; i++) {{
+          const p = aeroParticles[i];
+          const dx = p.x - fx;
+          const dy = p.y - fy;
+          const dist = Math.hypot(dx, dy);
+
+          let energy = 0;
+          if (dist < deflectR && dist > 1) {{
+            const norm = 1 - dist / deflectR;
+            energy = norm * norm;
+            // Aerodynamic deflection around the cursor "nosecone"
+            const signY = dy >= 0 ? 1 : -1;
+            p.vy += signY * energy * 0.55;
+            // Bernoulli speed-up around the obstacle
+            p.vx += energy * 0.24;
+          }}
+
+          // Smooth laminar return toward original wind-tunnel lane
+          p.vy += (p.homeY - p.y) * 0.008;
+          p.vy *= 0.90;
+          p.vx += (p.baseSpeed - p.vx) * 0.05;
+
+          p.x += p.vx;
+          p.y += p.vy;
+
+          p.trail.push({{ x: p.x, y: p.y }});
+          if (p.trail.length > 6) p.trail.shift();
+
+          if (p.x > vw + 20) {{
+            p.x = -16;
+            p.y = p.homeY;
+            p.vy = 0;
+            p.vx = p.baseSpeed;
+            p.trail.length = 0;
+          }}
+
+          const speedFactor = Math.min(1, Math.max(0, (p.vx - p.baseSpeed) / 1.4));
+          const heat = Math.min(1, Math.max(energy * 1.15, speedFactor));
+
+          // Draw sleek CFD streamline trail
+          if (p.trail.length > 1) {{
+            ctx.beginPath();
+            ctx.moveTo(p.trail[0].x, p.trail[0].y);
+            for (let t = 1; t < p.trail.length; t++) {{
+              ctx.lineTo(p.trail[t].x, p.trail[t].y);
+            }}
+            const lineA = heat > 0.08
+              ? Math.min(0.75, 0.18 + heat * (isDark ? 0.56 : 0.45))
+              : (isDark ? 0.13 : 0.10);
+            ctx.strokeStyle = heat > 0.08
+              ? "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + lineA.toFixed(3) + ")"
+              : "rgba(" + baseRgb + "," + lineA.toFixed(3) + ")";
+            ctx.lineWidth = 1.0 + heat * 1.1;
+            ctx.stroke();
+          }}
+
+          // Leading particle dot
+          const dotA = heat > 0.08
+            ? Math.min(0.92, 0.35 + heat * 0.58)
+            : (isDark ? 0.28 : 0.22);
+          ctx.fillStyle = heat > 0.08
+            ? "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + dotA.toFixed(3) + ")"
+            : "rgba(" + baseRgb + "," + dotA.toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r + heat * 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }}
+      }}
+
+      function tick(ts) {{
+        const nodes = ensureNodes();
+        const cfg = window.__f1AmbientCfg || {{ accent: "#FF1E00", isDark: true, mode: "dot_matrix" }};
+        const mode = cfg.mode || "dot_matrix";
+
+        if (mode === "off") {{
+          if (nodes.orb) nodes.orb.style.opacity = "0";
+          if (nodes.ctx) {{
+            nodes.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            nodes.ctx.clearRect(0, 0, vw, vh);
+          }}
+          ripples.length = 0;
+          window.__f1AmbientRafId = window.requestAnimationFrame(tick);
+          return;
+        }}
+
+        const accent = hexToRgb(cfg.accent);
+        const isDark = cfg.isDark !== false;
+
+        const now = performance.now();
+        const isTracking = mouseInside && lastMouseTs > 0 && (now - lastMouseTs) < 2400 && !document.hidden;
+
+        if (!isTracking) {{
+          const t = ts * 0.00042;
+          tgtX = vw * 0.52 + Math.sin(t) * (vw * 0.30);
+          tgtY = vh * 0.46 + Math.cos(t * 0.78) * (vh * 0.28);
+        }}
+
+        const ease = isTracking ? 0.14 : 0.032;
+        fx += (tgtX - fx) * ease;
+        fy += (tgtY - fy) * ease;
+
+        if (nodes.orb) {{
+          nodes.orb.style.transform =
+            "translate3d(" + (fx - ORB_HALF).toFixed(1) + "px, " + (fy - ORB_HALF).toFixed(1) + "px, 0px)";
+        }}
+
+        // Update click ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {{
+          ripples[i].r += 6.2;
+          ripples[i].alpha = Math.max(0, 1 - ripples[i].r / ripples[i].maxR);
+          if (ripples[i].alpha <= 0.01) ripples.splice(i, 1);
+        }}
+
+        if (nodes.ctx) {{
+          const ctx = nodes.ctx;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, vw, vh);
+
+          if (mode === "constellation") {{
+            drawConstellation(ctx, accent, isDark, ts);
+          }} else if (mode === "aero_flow") {{
+            drawAeroFlow(ctx, accent, isDark);
+          }} else {{
+            drawDotMatrix(ctx, accent, isDark, ts);
+          }}
+
+          // Subtle ripple ring visual for all modes
+          for (let i = 0; i < ripples.length; i++) {{
+            const rp = ripples[i];
+            ctx.strokeStyle = "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + (rp.alpha * 0.32).toFixed(3) + ")";
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+            ctx.stroke();
+          }}
+        }}
+
+        window.__f1AmbientRafId = window.requestAnimationFrame(tick);
+      }}
+
+      window.__f1AmbientRafId = window.requestAnimationFrame(tick);
+    }})();`;
+    pDoc.head.appendChild(s);
+  }} else if (typeof pWin.__f1AmbientApply === "function") {{
+    pWin.__f1AmbientApply();
+  }}
+}})();
+</script>
+</body>
+</html>"""

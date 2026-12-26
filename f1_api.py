@@ -728,6 +728,42 @@ OFFICIAL_F1_PORTRAITS = {
 }
 
 
+_F1_LOGO_BASE = "https://media.formula1.com/image/upload/c_fit,w_180,h_180/q_auto/v1740000001/common/f1"
+
+OFFICIAL_TEAM_LOGOS = {
+    "Mercedes": f"{_F1_LOGO_BASE}/2026/mercedes/2026mercedeslogowhite.webp",
+    "Ferrari": f"{_F1_LOGO_BASE}/2026/ferrari/2026ferrarilogowhite.webp",
+    "Red Bull": f"{_F1_LOGO_BASE}/2026/redbullracing/2026redbullracinglogowhite.webp",
+    "Red Bull Racing": f"{_F1_LOGO_BASE}/2026/redbullracing/2026redbullracinglogowhite.webp",
+    "McLaren": f"{_F1_LOGO_BASE}/2026/mclaren/2026mclarenlogowhite.webp",
+    "Aston Martin": f"{_F1_LOGO_BASE}/2026/astonmartin/2026astonmartinlogowhite.webp",
+    "Alpine": f"{_F1_LOGO_BASE}/2026/alpine/2026alpinelogowhite.webp",
+    "Alpine F1 Team": f"{_F1_LOGO_BASE}/2026/alpine/2026alpinelogowhite.webp",
+    "Williams": f"{_F1_LOGO_BASE}/2026/williams/2026williamslogowhite.webp",
+    "Haas F1 Team": f"{_F1_LOGO_BASE}/2026/haasf1team/2026haasf1teamlogowhite.webp",
+    "Haas": f"{_F1_LOGO_BASE}/2026/haasf1team/2026haasf1teamlogowhite.webp",
+    "Racing Bulls": f"{_F1_LOGO_BASE}/2026/racingbulls/2026racingbullslogowhite.webp",
+    "RB F1 Team": f"{_F1_LOGO_BASE}/2026/racingbulls/2026racingbullslogowhite.webp",
+    "Audi": f"{_F1_LOGO_BASE}/2026/audi/2026audilogowhite.webp",
+    "Cadillac": f"{_F1_LOGO_BASE}/2026/cadillac/2026cadillaclogowhite.webp",
+    "Kick Sauber": f"{_F1_LOGO_BASE}/2025/kicksauber/2025kicksauberlogowhite.webp",
+    "Sauber": f"{_F1_LOGO_BASE}/2025/kicksauber/2025kicksauberlogowhite.webp",
+}
+
+
+def get_constructor_logo(team_name: str) -> str | None:
+    """Returns the official Formula 1 white team emblem URL when available."""
+    if not team_name:
+        return None
+    if team_name in OFFICIAL_TEAM_LOGOS:
+        return OFFICIAL_TEAM_LOGOS[team_name]
+    low = team_name.lower()
+    for key, url in OFFICIAL_TEAM_LOGOS.items():
+        if key.lower() in low or low in key.lower():
+            return url
+    return None
+
+
 @lru_cache(maxsize=512)
 def get_driver_wiki_photo(
     driver_id: str,
@@ -1049,169 +1085,169 @@ def get_driver_bio(driver_id: str, driver_name: str, career: list[dict]) -> str:
 MYSTERY_DRIVERS = [
     {
         "driver_id": "hamilton", "code": "HAM", "name": "Lewis Hamilton",
-        "nationality": "🇬🇧 British", "era": "2007 – Present", "titles": 7,
+        "nationality": "GBR · British", "era": "2007 – Present", "titles": 7,
         "wins": 106, "podiums": 209, "teams": ["McLaren", "Mercedes", "Ferrari"],
         "hint": "Won his maiden title in dramatic fashion at Interlagos 2008 before moving to Ferrari in 2025.",
     },
     {
         "driver_id": "michael_schumacher", "code": "MSC", "name": "Michael Schumacher",
-        "nationality": "🇩🇪 German", "era": "1991 – 2012", "titles": 7,
+        "nationality": "GER · German", "era": "1991 – 2012", "titles": 7,
         "wins": 91, "podiums": 155, "teams": ["Jordan", "Benetton", "Ferrari", "Mercedes"],
         "hint": "Captured 5 consecutive World Championships with Ferrari between 2000 and 2004.",
     },
     {
         "driver_id": "max_verstappen", "code": "VER", "name": "Max Verstappen",
-        "nationality": "🇳🇱 Dutch", "era": "2015 – Present", "titles": 4,
+        "nationality": "NED · Dutch", "era": "2015 – Present", "titles": 4,
         "wins": 71, "podiums": 124, "teams": ["Toro Rosso", "Red Bull Racing"],
         "hint": "Became the youngest race winner in F1 history at the 2016 Spanish Grand Prix aged 18.",
     },
     {
         "driver_id": "senna", "code": "SEN", "name": "Ayrton Senna",
-        "nationality": "🇧🇷 Brazilian", "era": "1984 – 1994", "titles": 3,
+        "nationality": "BRA · Brazilian", "era": "1984 – 1994", "titles": 3,
         "wins": 41, "podiums": 80, "teams": ["Toleman", "Team Lotus", "McLaren", "Williams"],
         "hint": "Master of Monaco (6 wins) and famous for his legendary qualifying speed and rivalry with Prost.",
     },
     {
         "driver_id": "prost", "code": "PRO", "name": "Alain Prost",
-        "nationality": "🇫🇷 French", "era": "1980 – 1993", "titles": 4,
+        "nationality": "FRA · French", "era": "1980 – 1993", "titles": 4,
         "wins": 51, "podiums": 106, "teams": ["McLaren", "Renault", "Ferrari", "Williams"],
         "hint": "Nicknamed 'The Professor' for his smooth, strategic racecraft across four iconic constructors.",
     },
     {
         "driver_id": "vettel", "code": "VET", "name": "Sebastian Vettel",
-        "nationality": "🇩🇪 German", "era": "2007 – 2022", "titles": 4,
+        "nationality": "GER · German", "era": "2007 – 2022", "titles": 4,
         "wins": 53, "podiums": 122, "teams": ["BMW Sauber", "Toro Rosso", "Red Bull Racing", "Ferrari", "Aston Martin"],
         "hint": "Became Formula 1's youngest-ever World Champion in 2010 and won 9 straight races in 2013.",
     },
     {
         "driver_id": "fangio", "code": "FAN", "name": "Juan Manuel Fangio",
-        "nationality": "🇦🇷 Argentine", "era": "1950 – 1958", "titles": 5,
+        "nationality": "ARG · Argentine", "era": "1950 – 1958", "titles": 5,
         "wins": 24, "podiums": 35, "teams": ["Alfa Romeo", "Maserati", "Mercedes", "Ferrari"],
         "hint": "Won 5 titles with four different teams and holds F1's highest-ever win percentage (~47%).",
     },
     {
         "driver_id": "lauda", "code": "LAU", "name": "Niki Lauda",
-        "nationality": "🇦🇹 Austrian", "era": "1971 – 1985", "titles": 3,
+        "nationality": "AUT · Austrian", "era": "1971 – 1985", "titles": 3,
         "wins": 25, "podiums": 54, "teams": ["March", "BRM", "Ferrari", "Brabham", "McLaren"],
         "hint": "Made a miraculous return to racing just six weeks after his fiery 1976 Nürburgring crash.",
     },
     {
         "driver_id": "alonso", "code": "ALO", "name": "Fernando Alonso",
-        "nationality": "🇪🇸 Spanish", "era": "2001 – Present", "titles": 2,
+        "nationality": "ESP · Spanish", "era": "2001 – Present", "titles": 2,
         "wins": 32, "podiums": 106, "teams": ["Minardi", "Renault", "McLaren", "Ferrari", "Alpine", "Aston Martin"],
         "hint": "Ended Michael Schumacher's Ferrari title streak in 2005 and holds the record for most GP starts.",
     },
     {
         "driver_id": "clark", "code": "CLA", "name": "Jim Clark",
-        "nationality": "🇬🇧 Scottish", "era": "1960 – 1968", "titles": 2,
+        "nationality": "GBR · Scottish", "era": "1960 – 1968", "titles": 2,
         "wins": 25, "podiums": 32, "teams": ["Team Lotus"],
         "hint": "Spent his entire F1 career with Lotus and won both the F1 Championship and Indy 500 in 1965.",
     },
     {
         "driver_id": "stewart", "code": "STE", "name": "Jackie Stewart",
-        "nationality": "🇬🇧 Scottish", "era": "1965 – 1973", "titles": 3,
+        "nationality": "GBR · Scottish", "era": "1965 – 1973", "titles": 3,
         "wins": 27, "podiums": 43, "teams": ["BRM", "Matra", "Tyrrell"],
         "hint": "Known as 'The Flying Scot', he championed motorsport safety while winning 3 world titles.",
     },
     {
         "driver_id": "hakkinen", "code": "HAK", "name": "Mika Häkkinen",
-        "nationality": "🇫🇮 Finnish", "era": "1991 – 2001", "titles": 2,
+        "nationality": "FIN · Finnish", "era": "1991 – 2001", "titles": 2,
         "wins": 20, "podiums": 51, "teams": ["Team Lotus", "McLaren"],
         "hint": "Pulled off the famous Spa 2000 double-sided overtake past Schumacher and Zonta.",
     },
     {
         "driver_id": "raikkonen", "code": "RAI", "name": "Kimi Räikkönen",
-        "nationality": "🇫🇮 Finnish", "era": "2001 – 2021", "titles": 1,
+        "nationality": "FIN · Finnish", "era": "2001 – 2021", "titles": 1,
         "wins": 21, "podiums": 103, "teams": ["Sauber", "McLaren", "Ferrari", "Lotus F1", "Alfa Romeo"],
         "hint": "Nicknamed 'The Iceman'; remains Ferrari's most recent Drivers' World Champion (2007).",
     },
     {
         "driver_id": "mansell", "code": "MAN", "name": "Nigel Mansell",
-        "nationality": "🇬🇧 British", "era": "1980 – 1995", "titles": 1,
+        "nationality": "GBR · British", "era": "1980 – 1995", "titles": 1,
         "wins": 31, "podiums": 59, "teams": ["Team Lotus", "Williams", "Ferrari", "McLaren"],
         "hint": "Known as 'Il Leone' in Italy; dominated 1992 in the active-suspension Williams FW14B.",
     },
     {
         "driver_id": "piquet", "code": "PIQ", "name": "Nelson Piquet",
-        "nationality": "🇧🇷 Brazilian", "era": "1978 – 1991", "titles": 3,
+        "nationality": "BRA · Brazilian", "era": "1978 – 1991", "titles": 3,
         "wins": 23, "podiums": 60, "teams": ["Ensign", "Brabham", "Williams", "Team Lotus", "Benetton"],
         "hint": "Captured two World Championships with Brabham and a third with Williams in 1987.",
     },
     {
         "driver_id": "button", "code": "BUT", "name": "Jenson Button",
-        "nationality": "🇬🇧 British", "era": "2000 – 2017", "titles": 1,
+        "nationality": "GBR · British", "era": "2000 – 2017", "titles": 1,
         "wins": 15, "podiums": 50, "teams": ["Williams", "Benetton", "Renault", "BAR", "Honda", "Brawn", "McLaren"],
         "hint": "Won the fairytale 2009 title with Brawn GP and triumphed from last place at Canada 2011.",
     },
     {
         "driver_id": "rosberg", "code": "ROS", "name": "Nico Rosberg",
-        "nationality": "🇩🇪 German", "era": "2006 – 2016", "titles": 1,
+        "nationality": "GER · German", "era": "2006 – 2016", "titles": 1,
         "wins": 23, "podiums": 57, "teams": ["Williams", "Mercedes"],
         "hint": "Matched his father Keke by winning the World Championship in 2016, then retired 5 days later.",
     },
     {
         "driver_id": "leclerc", "code": "LEC", "name": "Charles Leclerc",
-        "nationality": "🇲🇨 Monégasque", "era": "2018 – Present", "titles": 0,
+        "nationality": "MON · Monégasque", "era": "2018 – Present", "titles": 0,
         "wins": 8, "podiums": 48, "teams": ["Sauber", "Ferrari"],
         "hint": "Achieved a lifelong dream by winning his home Monaco Grand Prix from pole position in 2024.",
     },
     {
         "driver_id": "norris", "code": "NOR", "name": "Lando Norris",
-        "nationality": "🇬🇧 British", "era": "2019 – Present", "titles": 1,
+        "nationality": "GBR · British", "era": "2019 – Present", "titles": 1,
         "wins": 11, "podiums": 44, "teams": ["McLaren"],
         "hint": "Graduated from McLaren's junior program to claim his maiden GP win in Miami 2024 and title in 2025.",
     },
     {
         "driver_id": "piastri", "code": "PIA", "name": "Oscar Piastri",
-        "nationality": "🇦🇺 Australian", "era": "2023 – Present", "titles": 0,
+        "nationality": "AUS · Australian", "era": "2023 – Present", "titles": 0,
         "wins": 9, "podiums": 28, "teams": ["McLaren"],
         "hint": "Won F3 and F2 titles in consecutive rookie seasons before scoring his maiden F1 win in Hungary 2024.",
     },
     {
         "driver_id": "russell", "code": "RUS", "name": "George Russell",
-        "nationality": "🇬🇧 British", "era": "2019 – Present", "titles": 0,
+        "nationality": "GBR · British", "era": "2019 – Present", "titles": 0,
         "wins": 6, "podiums": 26, "teams": ["Williams", "Mercedes"],
         "hint": "Earned the nickname 'Mr. Saturday' at Williams before taking his first GP victory at São Paulo 2022.",
     },
     {
         "driver_id": "sainz", "code": "SAI", "name": "Carlos Sainz Jr.",
-        "nationality": "🇪🇸 Spanish", "era": "2015 – Present", "titles": 0,
+        "nationality": "ESP · Spanish", "era": "2015 – Present", "titles": 0,
         "wins": 4, "podiums": 27, "teams": ["Toro Rosso", "Renault", "McLaren", "Ferrari", "Williams"],
         "hint": "Known as 'Smooth Operator'; won Australia 2024 just two weeks after appendicitis surgery.",
     },
     {
         "driver_id": "ricciardo", "code": "RIC", "name": "Daniel Ricciardo",
-        "nationality": "🇦🇺 Australian", "era": "2011 – 2024", "titles": 0,
+        "nationality": "AUS · Australian", "era": "2011 – 2024", "titles": 0,
         "wins": 8, "podiums": 32, "teams": ["HRT", "Toro Rosso", "Red Bull Racing", "Renault", "McLaren", "RB F1 Team"],
         "hint": "Famed for late-braking dives, the 'Shoey' podium celebration, and winning Monza 2021 for McLaren.",
     },
     {
         "driver_id": "bottas", "code": "BOT", "name": "Valtteri Bottas",
-        "nationality": "🇫🇮 Finnish", "era": "2013 – Present", "titles": 0,
+        "nationality": "FIN · Finnish", "era": "2013 – Present", "titles": 0,
         "wins": 10, "podiums": 67, "teams": ["Williams", "Mercedes", "Alfa Romeo", "Sauber"],
         "hint": "Helped Mercedes clinch five consecutive Constructors' titles from 2017 to 2021.",
     },
     {
         "driver_id": "perez", "code": "PER", "name": "Sergio Pérez",
-        "nationality": "🇲🇽 Mexican", "era": "2011 – Present", "titles": 0,
+        "nationality": "MEX · Mexican", "era": "2011 – Present", "titles": 0,
         "wins": 6, "podiums": 39, "teams": ["Sauber", "McLaren", "Force India", "Racing Point", "Red Bull Racing"],
         "hint": "Won the 2020 Sakhir GP from last place on Lap 1 and earned the nickname 'Minister of Defence'.",
     },
     {
         "driver_id": "hunt", "code": "HUN", "name": "James Hunt",
-        "nationality": "🇬🇧 British", "era": "1973 – 1979", "titles": 1,
+        "nationality": "GBR · British", "era": "1973 – 1979", "titles": 1,
         "wins": 10, "podiums": 23, "teams": ["Hesketh", "McLaren", "Wolf"],
         "hint": "Won the legendary rain-soaked 1976 title decider at Fuji by a single point over Niki Lauda.",
     },
     {
         "driver_id": "damon_hill", "code": "HIL", "name": "Damon Hill",
-        "nationality": "🇬🇧 British", "era": "1992 – 1999", "titles": 1,
+        "nationality": "GBR · British", "era": "1992 – 1999", "titles": 1,
         "wins": 22, "podiums": 42, "teams": ["Brabham", "Williams", "Arrows", "Jordan"],
         "hint": "Became the first son of an F1 World Champion to win the title himself in 1996.",
     },
     {
         "driver_id": "antonelli", "code": "ANT", "name": "Andrea Kimi Antonelli",
-        "nationality": "🇮🇹 Italian", "era": "2025 – Present", "titles": 1,
+        "nationality": "ITA · Italian", "era": "2025 – Present", "titles": 1,
         "wins": 10, "podiums": 21, "teams": ["Mercedes"],
         "hint": "Promoted straight from F2 to replace Lewis Hamilton at Mercedes as an 18-year-old prodigy.",
     },

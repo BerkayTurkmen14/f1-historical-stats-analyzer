@@ -15,7 +15,7 @@ import openf1_api
 
 st.set_page_config(
     page_title="F1 Historical Stats Analyzer",
-    page_icon="🏎️",
+    page_icon=":material/speed:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -71,21 +71,24 @@ CANCELLED_RACES = {
 }
 
 THEMES = {
-    "🏁 Race Day": {
+    ":material/light_mode: Race Day": {
         "bg": "#F8F9FB",
         "card_bg": "#FFFFFF",
         "input_bg": "#FFFFFF",
         "row_alt": "#F1F3F7",
         "text": "#111318",
         "accent": "#E10600",
-        "accent_soft": "rgba(225, 6, 0, 0.10)",
+        "accent_soft": "rgba(225, 6, 0, 0.09)",
         "accent2": "#15151E",
         "muted": "#5E6573",
         "border": "#E1E5EE",
+        "grid_dot": "rgba(17, 19, 24, 0.055)",
+        "glow_a": "rgba(225, 6, 0, 0.07)",
+        "glow_b": "rgba(54, 113, 198, 0.055)",
         "shadow": "0 4px 18px rgba(17, 19, 24, 0.05)",
         "is_dark": False,
     },
-    "🌙 Midnight": {
+    ":material/dark_mode: Midnight": {
         "bg": "#0B0F17",
         "card_bg": "#131926",
         "input_bg": "#161E2E",
@@ -96,10 +99,13 @@ THEMES = {
         "accent2": "#E10600",
         "muted": "#94A3B8",
         "border": "#243047",
+        "grid_dot": "rgba(241, 245, 249, 0.05)",
+        "glow_a": "rgba(0, 210, 190, 0.10)",
+        "glow_b": "rgba(54, 113, 198, 0.09)",
         "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
         "is_dark": True,
     },
-    "⚫ Carbon": {
+    ":material/contrast: Carbon": {
         "bg": "#0D0D0F",
         "card_bg": "#16161A",
         "input_bg": "#1B1B21",
@@ -110,6 +116,9 @@ THEMES = {
         "accent2": "#C9C9C9",
         "muted": "#8F8F9A",
         "border": "#2B2B34",
+        "grid_dot": "rgba(255, 255, 255, 0.045)",
+        "glow_a": "rgba(255, 30, 0, 0.10)",
+        "glow_b": "rgba(255, 255, 255, 0.04)",
         "shadow": "0 6px 24px rgba(0, 0, 0, 0.44)",
         "is_dark": True,
     },
@@ -253,6 +262,17 @@ with st.sidebar:
         options=list(THEMES.keys()),
         index=0,
     )
+    BG_FX_MODES = {
+        "Dot Matrix": "dot_matrix",
+        "Telemetry Network": "constellation",
+        "Aero Wind Tunnel": "aero_flow",
+        "Off": "off",
+    }
+    bg_fx_name = st.radio(
+        "Background FX",
+        options=list(BG_FX_MODES.keys()),
+        index=0,
+    )
     st.divider()
     st.markdown("**Data Sources**")
     st.markdown(
@@ -301,11 +321,24 @@ st.markdown(
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }}
 
-    .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] {{
+    .stApp, [data-testid="stAppViewContainer"] {{
         background-color: {theme['bg']} !important;
+        background-image:
+            radial-gradient(ellipse 65% 45% at 12% 0%, {theme['glow_a']} 0%, transparent 65%),
+            radial-gradient(ellipse 55% 45% at 92% 95%, {theme['glow_b']} 0%, transparent 65%) !important;
+        background-size: 100% 100%, 100% 100% !important;
+        background-attachment: fixed !important;
+    }}
+    [data-testid="stMain"] {{
+        position: relative !important;
+        z-index: 1 !important;
+        background: transparent !important;
     }}
     [data-testid="stHeader"] {{
+        background-color: {theme['bg']} !important;
         border-bottom: 1px solid {theme['border']} !important;
+        backdrop-filter: blur(10px);
+        z-index: 3 !important;
     }}
     .block-container {{
         padding-top: 4.1rem !important;
@@ -415,13 +448,28 @@ st.markdown(
         gap: 16px;
         box-shadow: {theme['shadow']};
     }}
+    .hero::before {{
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: repeating-linear-gradient(
+            -55deg,
+            transparent,
+            transparent 18px,
+            {theme['grid_dot']} 18px,
+            {theme['grid_dot']} 19px
+        );
+        mask-image: linear-gradient(90deg, transparent 38%, rgba(0, 0, 0, 0.85) 100%);
+        -webkit-mask-image: linear-gradient(90deg, transparent 38%, rgba(0, 0, 0, 0.85) 100%);
+        pointer-events: none;
+    }}
     .hero::after {{
         content: "";
         position: absolute;
         top: -60px;
         right: -40px;
-        width: 240px;
-        height: 240px;
+        width: 260px;
+        height: 260px;
         background: radial-gradient(circle, {theme['accent_soft']} 0%, transparent 70%);
         pointer-events: none;
     }}
@@ -472,36 +520,92 @@ st.markdown(
         50% {{ opacity: 0.45; transform: scale(0.85); }}
     }}
 
-    /* Tabs */
-    [data-testid="stTabs"] [role="tablist"] {{
-        gap: 4px;
+    /* Tabs & Smooth Entrance */
+    @keyframes fadeInUp {{
+        from {{ opacity: 0; transform: translateY(6px); }}
+        to {{ opacity: 1; transform: translateY(0); }}
+    }}
+    [data-testid="stTabs"] [role="tabpanel"] {{
+        animation: fadeInUp 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }}
+    [data-testid="stTabs"] [role="tablist"],
+    [data-testid="stTabs"] [data-baseweb="tab-list"] {{
+        gap: 8px !important;
         border-bottom: 1px solid {theme['border']} !important;
-        padding-bottom: 2px;
+        box-shadow: none !important;
+        padding: 2px 0 10px 0 !important;
+        margin-bottom: 4px !important;
     }}
-    button[data-baseweb="tab"] {{
-        background: transparent !important;
-        color: {theme['muted']} !important;
-        padding: 10px 14px !important;
-        font-weight: 600 !important;
-        font-size: 0.9rem !important;
-        border-radius: 8px 8px 0 0 !important;
-        transition: color 0.15s ease, background 0.15s ease;
-    }}
-    button[data-baseweb="tab"]:hover {{
-        color: {theme['text']} !important;
+    [data-testid="stTabs"] [role="tab"],
+    [data-testid="stTab"],
+    [data-testid="stTabs"] button[data-baseweb="tab"] {{
         background: {theme['row_alt']} !important;
+        color: {theme['muted']} !important;
+        padding: 7px 14px !important;
+        margin: 0 !important;
+        height: auto !important;
+        min-height: 36px !important;
+        font-weight: 600 !important;
+        font-size: 0.88rem !important;
+        border-radius: 9px !important;
+        border: 1px solid {theme['border']} !important;
+        cursor: pointer !important;
+        transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
     }}
-    button[data-baseweb="tab"][aria-selected="true"] {{
+    [data-testid="stTabs"] [role="tab"] p,
+    [data-testid="stTab"] p,
+    [data-testid="stTabs"] button[data-baseweb="tab"] p {{
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        margin: 0 !important;
+        color: inherit !important;
+    }}
+    [data-testid="stTabs"] [role="tab"]:hover,
+    [data-testid="stTab"]:hover,
+    [data-testid="stTab"][data-hovered="true"],
+    [data-testid="stTabs"] button[data-baseweb="tab"]:hover {{
+        color: {theme['text']} !important;
+        background: {theme['card_bg']} !important;
+        border-color: {theme['muted']} !important;
+    }}
+    [data-testid="stTabs"] [role="tab"]:active,
+    [data-testid="stTab"]:active,
+    [data-testid="stTab"][data-pressed="true"],
+    [data-testid="stTabs"] button[data-baseweb="tab"]:active {{
+        transform: scale(0.97) !important;
+    }}
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"],
+    [data-testid="stTab"][aria-selected="true"],
+    [data-testid="stTab"][data-selected="true"],
+    [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {{
         color: {theme['accent']} !important;
-        border-bottom: 2.5px solid {theme['accent']} !important;
         background: {theme['accent_soft']} !important;
+        border-color: {theme['accent']} !important;
+        box-shadow: 0 0 12px {theme['accent_soft']} !important;
     }}
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] span,
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] p,
+    [data-testid="stTab"][aria-selected="true"] span,
+    [data-testid="stTab"][aria-selected="true"] p,
+    [data-testid="stTab"][data-selected="true"] span,
+    [data-testid="stTab"][data-selected="true"] p {{
+        color: {theme['accent']} !important;
+    }}
+    [data-testid="stTab"] .react-aria-SelectionIndicator,
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"],
+    [data-testid="stTabs"] [data-baseweb="tab-border"] {{
+        display: none !important;
+    }}
+    [data-testid="stTabsScrollLeft"],
+    [data-testid="stTabsScrollRight"],
     [data-testid="stTabs"] button[aria-label*="scroll"],
     [data-baseweb="tab-list"] + button,
     [data-baseweb="tabs"] button[kind="icon"] {{
         background: {theme['card_bg']} !important;
         color: {theme['text']} !important;
         border: 1px solid {theme['border']} !important;
+        border-radius: 8px !important;
     }}
 
     /* Inputs, Selectboxes, Multiselects, Number Inputs (BaseWeb + Streamlit 1.60 React Aria) */
@@ -631,6 +735,12 @@ st.markdown(
         border-radius: 12px;
         padding: 14px 16px;
         box-shadow: {theme['shadow']};
+        transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+    }}
+    [data-testid="stMetric"]:hover {{
+        transform: translateY(-2px);
+        border-color: {theme['accent']};
+        box-shadow: 0 8px 24px {theme['accent_soft']};
     }}
     [data-testid="stMetricLabel"] p {{
         color: {theme['muted']} !important;
@@ -658,13 +768,18 @@ st.markdown(
         border-radius: 10px !important;
         font-weight: 600 !important;
         padding: 0.45rem 1rem !important;
-        transition: all 0.15s ease;
+        transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
     }}
     .stButton > button:hover,
     .stDownloadButton > button:hover {{
         border-color: {theme['accent']} !important;
         color: {theme['accent']} !important;
         background-color: {theme['accent_soft']} !important;
+        box-shadow: 0 4px 14px {theme['accent_soft']} !important;
+    }}
+    .stButton > button:active,
+    .stDownloadButton > button:active {{
+        transform: scale(0.97) !important;
     }}
 
     /* Alerts & Info Banners */
@@ -687,7 +802,9 @@ st.markdown(
         height: 100%;
     }}
     .driver-card:hover {{
-        transform: translateY(-2px);
+        transform: translateY(-3px);
+        border-color: {theme['accent']};
+        box-shadow: 0 10px 28px {theme['accent_soft']};
     }}
     .driver-card img {{
         width: 92px;
@@ -711,6 +828,42 @@ st.markdown(
         font-size: 2rem;
         font-weight: 900;
         color: #FFFFFF !important;
+    }}
+    .team-logo-badge {{
+        width: 92px;
+        height: 92px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 12px auto;
+        padding: 17px;
+        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18), 0 6px 16px rgba(0, 0, 0, 0.22);
+    }}
+    .team-logo-badge img {{
+        width: 100% !important;
+        height: 100% !important;
+        border-radius: 0 !important;
+        object-fit: contain !important;
+        object-position: center !important;
+        margin: 0 !important;
+        background: transparent !important;
+    }}
+    .team-mini-logo {{
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4px;
+        flex-shrink: 0;
+    }}
+    .team-mini-logo img {{
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
     }}
     .driver-card h4 {{
         margin: 0 0 4px 0 !important;
@@ -1165,6 +1318,14 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+components.html(
+    charts.build_ambient_cursor_html(
+        theme["accent"],
+        theme["is_dark"],
+        mode=BG_FX_MODES[bg_fx_name],
+    ),
+    height=0,
+)
 
 
 def render_html_table(rows: list[dict], image_col: str | None = None) -> str:
@@ -1192,18 +1353,18 @@ def render_html_table(rows: list[dict], image_col: str | None = None) -> str:
 
 
 tab_compare, tab_career, tab_trackmap, tab_strategy, tab_current, tab_predict, tab_arcade = st.tabs([
-    "⚔️ Compare",
-    "🏆 Career",
-    "🗺️ Track Replay",
-    "📊 Telemetry & Strategy",
-    "🔴 Standings",
-    "🔮 Predictor",
-    "🎮 Arcade",
+    ":material/compare_arrows: Compare",
+    ":material/emoji_events: Career",
+    ":material/route: Track Replay",
+    ":material/monitoring: Telemetry & Strategy",
+    ":material/leaderboard: Standings",
+    ":material/auto_graph: Predictor",
+    ":material/sports_esports: Arcade",
 ])
 
 # TAB 1: Head-to-head Driver & Constructor comparison
 with tab_compare:
-    sub_cmp_drivers, sub_cmp_teams = st.tabs(["👤 Drivers", "🏎️ Constructors"])
+    sub_cmp_drivers, sub_cmp_teams = st.tabs([":material/person: Drivers", ":material/precision_manufacturing: Constructors"])
 
     # --- SUB-TAB 1A: Drivers Comparison ---
     with sub_cmp_drivers:
@@ -1265,19 +1426,19 @@ with tab_compare:
                                 <div class="driver-stats-grid">
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('wins', 0)}</div>
-                                        <div class="driver-stat-lbl">🏆 Wins</div>
+                                        <div class="driver-stat-lbl">Wins</div>
                                     </div>
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('podiums', 0)}</div>
-                                        <div class="driver-stat-lbl">🥉 Podiums</div>
+                                        <div class="driver-stat-lbl">Podiums</div>
                                     </div>
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('points', 0):.0f}</div>
-                                        <div class="driver-stat-lbl">⭐ Points</div>
+                                        <div class="driver-stat-lbl">Points</div>
                                     </div>
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('races', 0)}</div>
-                                        <div class="driver-stat-lbl">🏁 Races</div>
+                                        <div class="driver-stat-lbl">Races</div>
                                     </div>
                                 </div>
                             </div>
@@ -1378,12 +1539,12 @@ with tab_compare:
                 with c_pick:
                     chart_mode = st.selectbox(
                         "Chart Type",
-                        ["📈 Cumulative Points", "🏁 Race Positions"],
+                        ["Cumulative Points", "Race Positions"],
                         label_visibility="collapsed",
                         key="compare_chart_mode",
                     )
 
-                if chart_mode == "📈 Cumulative Points":
+                if chart_mode == "Cumulative Points":
                     cum_data = get_season_cumulative_points(season)
                     fig_cum = go.Figure()
                     for code in selected_codes:
@@ -1451,7 +1612,7 @@ with tab_compare:
                     )
                     st.plotly_chart(fig_pos, use_container_width=True)
 
-                st.subheader("🕸️ Performance Radar")
+                st.subheader("Performance Radar")
                 radar_stats = []
                 for code in selected_codes:
                     s = summary.get(code, {})
@@ -1498,7 +1659,8 @@ with tab_compare:
                     for code in selected_codes
                 ])
                 st.download_button(
-                    label="📥 Download Comparison Data (CSV)",
+                    label="Download Comparison Data (CSV)",
+                    icon=":material/download:",
                     data=export_df.to_csv(index=False).encode("utf-8"),
                     file_name=f"f1_compare_{season}.csv",
                     mime="text/csv",
@@ -1534,30 +1696,39 @@ with tab_compare:
                     t_col = charts.TEAM_COLORS.get(tname, FALLBACK_PALETTE[idx_t % len(FALLBACK_PALETTE)])
                     team_color_map[tname] = t_col
                     badge_txt = "".join(w[0] for w in tname.split()[:2]).upper()
+                    logo_url = f1_api.get_constructor_logo(tname)
+                    if logo_url:
+                        logo_html = (
+                            f'<div class="team-logo-badge" style="background-color:{t_col};">'
+                            f'<img src="{logo_url}" referrerpolicy="no-referrer" alt="{tname}" />'
+                            f'</div>'
+                        )
+                    else:
+                        logo_html = f'<div class="avatar-fallback" style="background-color:{t_col};">{badge_txt}</div>'
                     lineup = " · ".join(info.get("drivers", [])[:3]) or "Constructor"
                     with col:
                         st.markdown(
                             f"""
                             <div class="driver-card" style="border-top: 4px solid {t_col};">
-                                <div class="avatar-fallback" style="background-color:{t_col};">{badge_txt}</div>
+                                {logo_html}
                                 <h4>{tname}</h4>
                                 <div class="driver-team-pill">{lineup}</div>
                                 <div class="driver-stats-grid">
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('wins', 0)}</div>
-                                        <div class="driver-stat-lbl">🏆 Wins</div>
+                                        <div class="driver-stat-lbl">Wins</div>
                                     </div>
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('podiums', 0)}</div>
-                                        <div class="driver-stat-lbl">🥉 Podiums</div>
+                                        <div class="driver-stat-lbl">Podiums</div>
                                     </div>
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('points', 0):.0f}</div>
-                                        <div class="driver-stat-lbl">⭐ Points</div>
+                                        <div class="driver-stat-lbl">Points</div>
                                     </div>
                                     <div class="driver-stat-pill">
                                         <div class="driver-stat-val">{info.get('one_twos', 0)}</div>
-                                        <div class="driver-stat-lbl">🥇 1–2 Finishes</div>
+                                        <div class="driver-stat-lbl">1–2 Finishes</div>
                                     </div>
                                 </div>
                             </div>
@@ -1572,12 +1743,12 @@ with tab_compare:
                 with ct_pick:
                     c_chart_mode = st.selectbox(
                         "Constructor Chart",
-                        ["📈 Cumulative Points", "🥧 Points Share (%)"],
+                        ["Cumulative Points", "Points Share (%)"],
                         label_visibility="collapsed",
                         key="cmp_team_chart_mode",
                     )
 
-                if c_chart_mode == "📈 Cumulative Points":
+                if c_chart_mode == "Cumulative Points":
                     c_cum = get_constructor_cumulative_points(c_season)
                     fig_tcum = go.Figure()
                     for tname in picked_teams:
@@ -1627,7 +1798,8 @@ with tab_compare:
                     for tname in picked_teams
                 ])
                 st.download_button(
-                    label="📥 Download Constructor Comparison (CSV)",
+                    label="Download Constructor Comparison (CSV)",
+                    icon=":material/download:",
                     data=c_export_df.to_csv(index=False).encode("utf-8"),
                     file_name=f"f1_constructors_{c_season}.csv",
                     mime="text/csv",
@@ -1650,7 +1822,7 @@ with tab_career:
         with pool_col:
             driver_pool_mode = st.radio(
                 "Driver Pool",
-                ["🌟 Current Grid & Legends", "🌍 All-Time Database (1950–Present)"],
+                ["Current Grid & Legends", "All-Time Database (1950–Present)"],
                 horizontal=True,
                 key="career_driver_pool",
             )
@@ -1660,7 +1832,7 @@ with tab_career:
             s["Driver"]["driverId"]: s["Driver"].get("url", "")
             for s in ref_standings
         }
-        if driver_pool_mode == "🌟 Current Grid & Legends":
+        if driver_pool_mode == "Current Grid & Legends":
             for s in ref_standings:
                 full = f"{s['Driver']['givenName']} {s['Driver']['familyName']}"
                 driver_map[full] = s["Driver"]["driverId"]
@@ -1706,7 +1878,7 @@ with tab_career:
             initials = (parts[0][:1] + parts[-1][:1]).upper() if len(parts) >= 2 else drv_name[:2].upper()
             return p_url, col, initials
 
-        sub_profile, sub_h2h = st.tabs(["👤 Driver Profile", "⚔️ Compare Careers (All-Time H2H)"])
+        sub_profile, sub_h2h = st.tabs([":material/badge: Driver Profile", ":material/compare: Compare Careers (All-Time H2H)"])
 
         # --- SUB-TAB 2A: Single Driver Profile ---
         with sub_profile:
@@ -1724,7 +1896,7 @@ with tab_career:
                 with p_c2:
                     career_chart_mode = st.selectbox(
                         "Chart View",
-                        ["📊 Points per Season", "🏆 Wins & Podiums per Season"],
+                        ["Points per Season", "Wins & Podiums per Season"],
                         key="career_chart_mode",
                     )
 
@@ -1780,7 +1952,7 @@ with tab_career:
 
                     champ_years = f1_api.get_driver_championship_years(driver_id)
                     st.write("")
-                    if career_chart_mode == "📊 Points per Season":
+                    if career_chart_mode == "Points per Season":
                         st.plotly_chart(
                             charts.build_career_plotly(chosen_name, career, theme, champ_years=champ_years),
                             use_container_width=True,
@@ -1795,7 +1967,8 @@ with tab_career:
 
                     career_df = pd.DataFrame(career)
                     st.download_button(
-                        label=f"📥 Download {chosen_name} Career Data (CSV)",
+                        label=f"Download {chosen_name} Career Data (CSV)",
+                        icon=":material/download:",
                         data=career_df.to_csv(index=False).encode("utf-8"),
                         file_name=f"{driver_id}_career_stats.csv",
                         mime="text/csv",
@@ -1889,13 +2062,13 @@ with tab_career:
                         with tc1:
                             h2h_metric_label = st.selectbox(
                                 "Cumulative Metric",
-                                ["🏆 Cumulative Wins", "🥉 Cumulative Podiums", "⭐ Cumulative Points"],
+                                ["Cumulative Wins", "Cumulative Podiums", "Cumulative Points"],
                                 key="h2h_metric",
                             )
                         with tc2:
                             h2h_align_label = st.selectbox(
                                 "Timeline Alignment",
-                                ["📈 By Career Season # (Debut = Season 1)", "📅 By Calendar Year"],
+                                ["By Career Season # (Debut = Season 1)", "By Calendar Year"],
                                 key="h2h_align",
                             )
 
@@ -1951,7 +2124,7 @@ with tab_trackmap:
                 session_key = s_map[s_name]
 
                 if (map_year, raw_m_name) in CANCELLED_RACES:
-                    st.warning(f"⚠️ **Race Cancelled:** {CANCELLED_RACES[(map_year, raw_m_name)]}")
+                    st.warning(f"**Race Cancelled:** {CANCELLED_RACES[(map_year, raw_m_name)]}")
                 else:
                     fastest = get_fastest_lap(session_key)
                     if not fastest:
@@ -1971,13 +2144,13 @@ with tab_trackmap:
                                 if k != d_num1
                             }
                             ghost_choice = st.selectbox(
-                                "👻 Ghost Car (2nd Driver)",
+                                "Ghost Car (2nd Driver)",
                                 options=["None"] + list(ghost_map.keys()),
                                 key="map_ghost_driver",
                             )
                         with opt_c2:
                             speed_label = st.selectbox(
-                                "⏩ Speed",
+                                "Playback Speed",
                                 options=["1x (Real-time)", "2x", "4x", "8x"],
                                 index=0,
                                 key="map_speed_mult",
@@ -1985,14 +2158,14 @@ with tab_trackmap:
                             speed_mult = float(speed_label.split("x")[0])
                         with opt_c3:
                             st.write("")
-                            show_heatmap = st.toggle("🔥 Heatmap", value=True, key="map_heatmap_toggle")
+                            show_heatmap = st.toggle("Speed Heatmap", value=True, key="map_heatmap_toggle")
                         with opt_c4:
                             st.write("")
-                            show_3d = st.toggle("🧊 3D View", value=True, key="map_3d_toggle")
+                            show_3d = st.toggle("3D View", value=True, key="map_3d_toggle")
 
                         d1_name = openf1_api._format_driver_name(d_info.get("full_name"), str(d_num1))
                         st.markdown(
-                            f"##### 🏁 Fastest Lap: {d1_name} — "
+                            f"##### :material/timer: Fastest Lap: {d1_name} — "
                             f"{minutes}:{seconds:05.2f} (Lap {fastest['lap_number']})"
                         )
 
@@ -2028,7 +2201,7 @@ with tab_trackmap:
                         if len(trace1) >= 5:
                             if fallback_session_label:
                                 st.caption(
-                                    f"ℹ️ OpenF1 GPS location stream was unavailable for {s_name}; "
+                                    f"OpenF1 GPS location stream was unavailable for {s_name}; "
                                     f"using {fallback_session_label} circuit geometry with {s_name} telemetry."
                                 )
                             col1 = d_info.get("team_colour")
@@ -2070,7 +2243,7 @@ with tab_trackmap:
                             components.html(replay_html, height=590)
                         else:
                             st.info(
-                                f"🗺️ OpenF1 does not have GPS track location data for **{map_year} {m_name} ({s_name})**. "
+                                f"OpenF1 does not have GPS track location data for **{map_year} {m_name} ({s_name})**. "
                                 "Try selecting another session or Grand Prix."
                             )
     except Exception as e:
@@ -2111,7 +2284,7 @@ with tab_strategy:
                 session_key = s_map[s_name]
                 if (st_year, raw_m_name) in CANCELLED_RACES:
                     is_cancelled_st = True
-                    st.warning(f"⚠️ **Race Cancelled:** {CANCELLED_RACES[(st_year, raw_m_name)]}")
+                    st.warning(f"**Race Cancelled:** {CANCELLED_RACES[(st_year, raw_m_name)]}")
                 else:
                     drivers = get_session_drivers(session_key)
                     classification = get_session_classification(session_key)
@@ -2119,9 +2292,9 @@ with tab_strategy:
         st.error(f"Couldn't load session list. Details: {e}")
 
     sub_tel, sub_pace, sub_sim = st.tabs([
-        "⚡ Lap Telemetry",
-        "🛞 Tire Strategy & Race Pace",
-        "🔧 Pit Stop Simulator",
+        ":material/speed: Lap Telemetry",
+        ":material/tire_repair: Tire Strategy & Race Pace",
+        ":material/tune: Pit Stop Simulator",
     ])
 
     # --- SUB-TAB 4A: Synchronized Lap Telemetry ---
@@ -2154,7 +2327,7 @@ with tab_strategy:
                     with tl2:
                         tel_view_mode = st.selectbox(
                             "Telemetry Channels",
-                            ["📊 Full (Speed · Thr/Brk · Gear)", "🏎️ Speed Trace Only"],
+                            ["Full (Speed · Thr/Brk · Gear)", "Speed Trace Only"],
                             key="st_tel_mode",
                         )
 
@@ -2232,7 +2405,7 @@ with tab_strategy:
                                         key="track_dominance_chart",
                                     )
                                 else:
-                                    st.info("🗺️ Track GPS location data is not available for this session/lap on OpenF1.")
+                                    st.info("Track GPS location data is not available for this session/lap on OpenF1.")
             except Exception as e:
                 st.error(f"Couldn't load lap telemetry. Details: {e}")
 
@@ -2272,18 +2445,18 @@ with tab_strategy:
         )
 
         CIRCUIT_PRESETS = {
-            "⚙️ Custom":              {"laps": 57, "base": 90.0, "pit_loss": 22.0, "deg_mult": 1.00, "note": "Balanced baseline circuit"},
-            "🇮🇹 Monza":               {"laps": 53, "base": 81.5, "pit_loss": 23.5, "deg_mult": 0.75, "note": "High-speed, low tire wear, long pit lane"},
-            "🇲🇨 Monaco":              {"laps": 78, "base": 73.5, "pit_loss": 19.5, "deg_mult": 0.65, "note": "Short lap, minimal degradation, track position key"},
-            "🇧🇪 Spa-Francorchamps":   {"laps": 44, "base": 106.0, "pit_loss": 22.0, "deg_mult": 1.15, "note": "Longest lap, high-speed corners & medium-high wear"},
-            "🇬🇧 Silverstone":         {"laps": 52, "base": 89.5, "pit_loss": 21.0, "deg_mult": 1.25, "note": "High lateral loads & heavy tire degradation"},
-            "🇧🇭 Bahrain":             {"laps": 57, "base": 93.5, "pit_loss": 23.0, "deg_mult": 1.30, "note": "Abrasive tarmac — classic 2-stop degradation"},
-            "🇦🇪 Yas Marina":          {"laps": 58, "base": 87.5, "pit_loss": 21.5, "deg_mult": 0.95, "note": "Balanced twilight circuit"},
+            "Custom":                    {"laps": 57, "base": 90.0, "pit_loss": 22.0, "deg_mult": 1.00, "note": "Balanced baseline circuit"},
+            "Monza (ITA)":               {"laps": 53, "base": 81.5, "pit_loss": 23.5, "deg_mult": 0.75, "note": "High-speed, low tire wear, long pit lane"},
+            "Monaco (MON)":              {"laps": 78, "base": 73.5, "pit_loss": 19.5, "deg_mult": 0.65, "note": "Short lap, minimal degradation, track position key"},
+            "Spa-Francorchamps (BEL)":   {"laps": 44, "base": 106.0, "pit_loss": 22.0, "deg_mult": 1.15, "note": "Longest lap, high-speed corners & medium-high wear"},
+            "Silverstone (GBR)":         {"laps": 52, "base": 89.5, "pit_loss": 21.0, "deg_mult": 1.25, "note": "High lateral loads & heavy tire degradation"},
+            "Bahrain (BHR)":             {"laps": 57, "base": 93.5, "pit_loss": 23.0, "deg_mult": 1.30, "note": "Abrasive tarmac — classic 2-stop degradation"},
+            "Yas Marina (UAE)":          {"laps": 58, "base": 87.5, "pit_loss": 21.5, "deg_mult": 0.95, "note": "Balanced twilight circuit"},
         }
 
         pr_c1, pr_c2 = st.columns([1.4, 1.8])
         with pr_c1:
-            preset_name = st.selectbox("🏁 Circuit Preset", options=list(CIRCUIT_PRESETS.keys()), key="sim_preset")
+            preset_name = st.selectbox("Circuit Preset", options=list(CIRCUIT_PRESETS.keys()), key="sim_preset")
         preset_cfg = CIRCUIT_PRESETS[preset_name]
         deg_mult = preset_cfg["deg_mult"]
 
@@ -2301,11 +2474,11 @@ with tab_strategy:
 
         with pr_c2:
             sc_mode = st.selectbox(
-                "🚨 Safety Car / VSC Scenario",
+                "Safety Car / VSC Scenario",
                 [
-                    "🟢 Green Flag (No SC)",
-                    "🟡 Virtual Safety Car (VSC · ~40% Pit Loss Saved)",
-                    "🚗 Full Safety Car (SC · ~50% Pit Loss Saved)",
+                    "Green Flag (No SC)",
+                    "Virtual Safety Car (VSC · ~40% Pit Loss Saved)",
+                    "Full Safety Car (SC · ~50% Pit Loss Saved)",
                 ],
                 key="sim_sc_mode",
             )
@@ -2325,12 +2498,12 @@ with tab_strategy:
         if "VSC" in sc_mode:
             sc_type = "vsc"
             st.session_state["sim_sc_lap"] = min(max(5, int(st.session_state.get("sim_sc_lap", sim_laps // 2))), sim_laps - 5)
-            sc_lap = st.slider("🟡 VSC Deployment Lap (2 neutralised laps)", 5, sim_laps - 5, key="sim_sc_lap")
+            sc_lap = st.slider("VSC Deployment Lap (2 neutralised laps)", 5, sim_laps - 5, key="sim_sc_lap")
             sc_window = (sc_lap, min(sim_laps, sc_lap + 1))
         elif "Full Safety Car" in sc_mode:
             sc_type = "sc"
             st.session_state["sim_sc_lap"] = min(max(5, int(st.session_state.get("sim_sc_lap", sim_laps // 2))), sim_laps - 6)
-            sc_lap = st.slider("🚗 Safety Car Deployment Lap (4 neutralised laps)", 5, sim_laps - 6, key="sim_sc_lap")
+            sc_lap = st.slider("Safety Car Deployment Lap (4 neutralised laps)", 5, sim_laps - 6, key="sim_sc_lap")
             sc_window = (sc_lap, min(sim_laps, sc_lap + 3))
 
         stops = st.radio("Number of Pit Stops", ["1-Stop", "2-Stop"], horizontal=True, key="sim_stops")
@@ -2425,7 +2598,7 @@ with tab_strategy:
         )
         if cheap_stops > 0:
             saved_pct = 50 if sc_type == "sc" else 40
-            st.success(f"⚡ Strategic advantage: **{cheap_stops} pit stop(s)** timed under {sc_type.upper()} (~{saved_pct}% pit loss saved)!")
+            st.success(f"Strategic advantage: **{cheap_stops} pit stop(s)** timed under {sc_type.upper()} (~{saved_pct}% pit loss saved).")
 
         fig_sim = go.Figure()
         if sc_window is not None:
@@ -2483,7 +2656,7 @@ with tab_current:
             w1.metric("Air Temp", f"{weather['air_temperature']:.1f} °C")
             w2.metric("Track Temp", f"{weather['track_temperature']:.1f} °C")
             w3.metric("Humidity", f"{weather['humidity']:.0f}%")
-            w4.metric("Rain", "Yes 🌧️" if weather["rainfall"] else "No ☀️")
+            w4.metric("Rain", "Wet" if weather["rainfall"] else "Dry")
 
         st.write("")
         st.markdown("#### Driver Standings")
@@ -2509,7 +2682,12 @@ with tab_current:
             t_rows = []
             for s in ts:
                 t_col = f"#{s['team_colour']}" if s.get("team_colour") else charts.TEAM_COLORS.get(s["team"], theme["muted"])
-                team_html = f'<span class="team-cell"><span class="team-stripe" style="background:{t_col};"></span><b>{s["team"]}</b></span>'
+                t_logo = f1_api.get_constructor_logo(s["team"])
+                if t_logo:
+                    badge_el = f'<span class="team-mini-logo" style="background:{t_col};"><img src="{t_logo}" referrerpolicy="no-referrer" /></span>'
+                else:
+                    badge_el = f'<span class="team-stripe" style="background:{t_col};"></span>'
+                team_html = f'<span class="team-cell">{badge_el}<b>{s["team"]}</b></span>'
                 t_rows.append({
                     "Pos": _format_pos_badge(s["position"]),
                     "Δ": _format_delta_badge(s["position"], s.get("position_start")),
@@ -2541,7 +2719,7 @@ with tab_predict:
         else:
             eval_n = cv.get("races_evaluated", 0)
             st.markdown(
-                f"##### 📈 Walk-Forward Validation "
+                f"##### :material/verified: Walk-Forward Validation "
                 f"<span style='font-size:0.82rem;font-weight:500;color:{theme['muted']};'>"
                 f"(Last {eval_n} unseen races · {total_races} races in dataset · 7 pre-race features)</span>",
                 unsafe_allow_html=True,
@@ -2557,29 +2735,29 @@ with tab_predict:
 
             if next_race is not None:
                 sub_next, sub_bt, sub_insights = st.tabs([
-                    "🔮 Next Race Forecast",
-                    "🧪 Past Race Backtest",
-                    "📊 Model Insights",
+                    ":material/schedule: Next Race Forecast",
+                    ":material/science: Past Race Backtest",
+                    ":material/insights: Model Insights",
                 ])
             else:
                 sub_bt, sub_insights, sub_next = st.tabs([
-                    "🧪 Past Race Backtest",
-                    "📊 Model Insights",
-                    "🔮 Next Race Forecast",
+                    ":material/science: Past Race Backtest",
+                    ":material/insights: Model Insights",
+                    ":material/schedule: Next Race Forecast",
                 ])
 
             with sub_next:
                 if next_race is None:
                     st.info(
                         "No upcoming race remains on the current season calendar. "
-                        "Use the **🧪 Past Race Backtest** tab to test the model against any completed Grand Prix."
+                        "Use the **Past Race Backtest** tab to test the model against any completed Grand Prix."
                     )
                 elif predicted:
-                    st.subheader(f"📅 Round {next_race['round']}: {next_race['name']} ({next_race['date']})")
+                    st.subheader(f"Round {next_race['round']}: {next_race['name']} ({next_race['date']})")
                     st.success(
-                        "✅ Using actual qualifying grid."
+                        "Using actual qualifying grid."
                         if used_qualifying
-                        else "ℹ️ Qualifying pending — estimating starting order from recent 3-race form."
+                        else "Qualifying pending — estimating starting order from recent 3-race form."
                     )
                     p_rows = []
                     for r in predicted:
@@ -2662,7 +2840,7 @@ with tab_predict:
                     use_container_width=True,
                     key="ml_feature_importance",
                 )
-                st.markdown("##### 🧠 How the Model Works")
+                st.markdown("##### :material/architecture: How the Model Works")
                 i1, i2 = st.columns(2)
                 with i1:
                     st.info(
@@ -2681,11 +2859,11 @@ with tab_predict:
 
 # TAB 7: F1 Arcade (Lights Out + Guess the Circuit + Guess the Driver)
 with tab_arcade:
-    st.caption("Test your race start reflexes, circuit recognition, and F1 driver knowledge!")
+    st.caption("Test your race start reflexes, circuit recognition, and F1 driver knowledge.")
     game_lights, game_circuit, game_driver = st.tabs([
-        "🚦 Lights Out!",
-        "🗺️ Guess the Circuit",
-        "🕵️ Guess the Driver",
+        ":material/traffic: Lights Out",
+        ":material/map: Guess the Circuit",
+        ":material/psychology: Guess the Driver",
     ])
 
     # --- GAME 1: Lights Out! (Client-side JS for true millisecond accuracy) ---
@@ -2781,7 +2959,7 @@ with tab_arcade:
                     clearTimers();
                     setLights(0);
                     state = 'done';
-                    statusEl.textContent = '🚨 JUMP START!';
+                    statusEl.textContent = 'JUMP START!';
                     subEl.textContent = '5-second penalty. Try again!';
                     startBtn.textContent = 'TRY AGAIN';
                     startBtn.style.visibility = 'visible';
@@ -2789,9 +2967,9 @@ with tab_arcade:
                     const ms = Math.round(performance.now() - goTime);
                     state = 'done';
                     if (bestMs === null || ms < bestMs) bestMs = ms;
-                    let verdict = ms < 190 ? '🏆 World Champion reflexes!' :
-                                  ms < 250 ? '⚡ Solid F1 grid start!' :
-                                  ms < 350 ? '🏎️ Decent getaway.' : '🐢 Lost a few places off the line.';
+                    let verdict = ms < 190 ? 'World Champion reflexes' :
+                                  ms < 250 ? 'Solid F1 grid start' :
+                                  ms < 350 ? 'Decent getaway' : 'Lost a few places off the line';
                     statusEl.textContent = `${{(ms / 1000).toFixed(3)}}s (${{ms}} ms)`;
                     subEl.textContent = verdict;
                     bestEl.textContent = `Best: ${{(bestMs / 1000).toFixed(3)}}s (${{bestMs}} ms)`;
@@ -2836,7 +3014,7 @@ with tab_arcade:
         with diff_col:
             circuit_diff = st.radio(
                 "Difficulty",
-                ["🟢 Normal", "🔥 Hard (Rotated / Mirrored)"],
+                ["Normal", "Hard (Rotated / Mirrored)"],
                 horizontal=True,
                 key="circuit_difficulty",
             )
@@ -2931,17 +3109,17 @@ with tab_arcade:
 
         q1, q2, q3, q4 = st.columns([1, 1, 1, 1.5])
         q1.metric("Score", st.session_state.quiz_score)
-        q2.metric("Streak", f"{st.session_state.quiz_streak} 🔥")
-        q3.metric("Best", f"{st.session_state.quiz_best} 🏆")
+        q2.metric("Streak", st.session_state.quiz_streak)
+        q3.metric("Best", st.session_state.quiz_best)
 
         if st.session_state.quiz_round is None:
             with q4:
                 st.write("")
-                if st.button("🚀 Start Game", key="start_circuit_btn", use_container_width=True):
+                if st.button("Start Game", icon=":material/play_arrow:", key="start_circuit_btn", use_container_width=True):
                     with st.spinner("Loading circuit silhouette..."):
                         load_new_circuit()
                     st.rerun()
-            st.info("Click **🚀 Start Game** above to start guessing F1 track silhouettes (2023–2025 pool)!")
+            st.info("Click **Start Game** above to start guessing F1 track silhouettes (2023–2025 pool).")
         else:
             qr = st.session_state.quiz_round
             df_q = pd.DataFrame(qr["trace"])
@@ -2962,7 +3140,7 @@ with tab_arcade:
                     mods.append(f"Rotated {qr['angle_deg']}°")
                 if qr.get("mirrored"):
                     mods.append("Mirrored")
-                st.caption(f"🔥 Hard Mode active: **{' · '.join(mods)}**")
+                st.caption(f"Hard Mode active: **{' · '.join(mods)}**")
 
             fig_q = go.Figure(
                 go.Scatter(
@@ -2986,7 +3164,7 @@ with tab_arcade:
 
             if st.session_state.quiz_hint_shown:
                 hint_txt = qr.get("hint_text") or CIRCUIT_HINTS.get(qr["answer"], f"Season: {qr['year']}")
-                st.info(f"💡 **Hint:** {hint_txt}")
+                st.info(f"**Hint:** {hint_txt}", icon=":material/lightbulb:")
 
             choice = st.radio(
                 "Which Grand Prix circuit is this?",
@@ -2998,7 +3176,7 @@ with tab_arcade:
             if not st.session_state.quiz_answered:
                 cb1, cb2 = st.columns([1.4, 1])
                 with cb1:
-                    if st.button("✅ Submit Guess", key="quiz_submit", use_container_width=True):
+                    if st.button("Submit Guess", icon=":material/check:", key="quiz_submit", use_container_width=True):
                         st.session_state.quiz_answered = True
                         if choice == qr["answer"]:
                             st.session_state.quiz_is_correct = True
@@ -3012,20 +3190,20 @@ with tab_arcade:
                         st.rerun()
                 with cb2:
                     if not st.session_state.quiz_hint_shown:
-                        if st.button("💡 Show Hint", key="quiz_hint_btn", use_container_width=True):
+                        if st.button("Show Hint", icon=":material/lightbulb:", key="quiz_hint_btn", use_container_width=True):
                             st.session_state.quiz_hint_shown = True
                             st.rerun()
             else:
                 res_col, btn_col = st.columns([3, 1])
                 if st.session_state.quiz_is_correct:
-                    res_col.success(f"Correct! It's the **{qr['answer']}** ({qr['year']}).")
-                    if btn_col.button("➡️ Next", key="quiz_next_btn", use_container_width=True):
+                    res_col.success(f"Correct — it's the **{qr['answer']}** ({qr['year']}).")
+                    if btn_col.button("Next", icon=":material/arrow_forward:", key="quiz_next_btn", use_container_width=True):
                         with st.spinner("Loading next circuit..."):
                             load_new_circuit()
                         st.rerun()
                 else:
-                    res_col.error(f"Wrong! The correct answer was **{qr['answer']}** ({qr['year']}).")
-                    if btn_col.button("🔄 Restart", key="quiz_restart_btn", use_container_width=True):
+                    res_col.error(f"Wrong — the correct answer was **{qr['answer']}** ({qr['year']}).")
+                    if btn_col.button("Restart", icon=":material/refresh:", key="quiz_restart_btn", use_container_width=True):
                         st.session_state.quiz_score = 0
                         st.session_state.quiz_streak = 0
                         with st.spinner("Restarting game..."):
@@ -3067,18 +3245,18 @@ with tab_arcade:
 
         d1_m, d2_m, d3_m = st.columns(3)
         d1_m.metric("Score", st.session_state.drv_quiz_score)
-        d2_m.metric("Streak", f"{st.session_state.drv_quiz_streak} 🔥")
-        d3_m.metric("Best", f"{st.session_state.drv_quiz_best} 🏆")
+        d2_m.metric("Streak", st.session_state.drv_quiz_streak)
+        d3_m.metric("Best", st.session_state.drv_quiz_best)
 
         dr_round = st.session_state.drv_quiz_round
         drv = dr_round["driver"]
         teams_trail = "".join(f'<span class="career-chip">{t}</span>' for t in drv["teams"])
-        titles_lbl = f"{drv['titles']} 🏆" if drv["titles"] > 0 else "0"
+        titles_lbl = f"{drv['titles']} ★" if drv["titles"] > 0 else "0"
 
         dossier_html = (
             f'<div class="mystery-card">'
             f'<div class="mystery-top">'
-            f'<span style="font-family:\'Titillium Web\',sans-serif;font-size:1.15rem;font-weight:700;">🕵️ Mystery Driver Dossier</span>'
+            f'<span style="font-family:\'Titillium Web\',sans-serif;font-size:1.15rem;font-weight:700;">Mystery Driver Dossier</span>'
             f'<span class="mystery-badge">{drv["nationality"]}</span>'
             f'</div>'
             f'<div class="mystery-grid">'
@@ -3093,7 +3271,7 @@ with tab_arcade:
         st.markdown(dossier_html, unsafe_allow_html=True)
 
         if st.session_state.drv_quiz_hint:
-            st.info(f"💡 **Extra Clue:** {drv['hint']}")
+            st.info(f"**Extra Clue:** {drv['hint']}", icon=":material/lightbulb:")
 
         drv_choice = st.radio(
             "Who is this Formula 1 driver?",
@@ -3105,7 +3283,7 @@ with tab_arcade:
         if not st.session_state.drv_quiz_answered:
             db1, db2 = st.columns([1.4, 1])
             with db1:
-                if st.button("✅ Submit Guess", key="drv_quiz_submit", use_container_width=True):
+                if st.button("Submit Guess", icon=":material/check:", key="drv_quiz_submit", use_container_width=True):
                     st.session_state.drv_quiz_answered = True
                     if drv_choice == drv["name"]:
                         st.session_state.drv_quiz_correct = True
@@ -3119,7 +3297,7 @@ with tab_arcade:
                     st.rerun()
             with db2:
                 if not st.session_state.drv_quiz_hint:
-                    if st.button("💡 Reveal Extra Clue", key="drv_quiz_hint_btn", use_container_width=True):
+                    if st.button("Reveal Extra Clue", icon=":material/lightbulb:", key="drv_quiz_hint_btn", use_container_width=True):
                         st.session_state.drv_quiz_hint = True
                         st.rerun()
         else:
@@ -3130,9 +3308,9 @@ with tab_arcade:
             )
             border_col = "#16A34A" if st.session_state.drv_quiz_correct else "#DC2626"
             verdict_txt = (
-                f"✅ Correct! It's **{drv['name']}**"
+                f"Correct — it's **{drv['name']}**."
                 if st.session_state.drv_quiz_correct
-                else f"❌ Wrong! The driver was **{drv['name']}**"
+                else f"Wrong — the driver was **{drv['name']}**."
             )
             av_rev = (
                 f'<img src="{rev_url}" referrerpolicy="no-referrer" style="border:3px solid {border_col};" />'
@@ -3152,12 +3330,12 @@ with tab_arcade:
             rc1, rc2 = st.columns([3, 1])
             if st.session_state.drv_quiz_correct:
                 rc1.success(verdict_txt)
-                if rc2.button("➡️ Next Driver", key="drv_quiz_next", use_container_width=True):
+                if rc2.button("Next Driver", icon=":material/arrow_forward:", key="drv_quiz_next", use_container_width=True):
                     load_new_mystery_driver()
                     st.rerun()
             else:
                 rc1.error(verdict_txt)
-                if rc2.button("🔄 Play Again", key="drv_quiz_restart", use_container_width=True):
+                if rc2.button("Play Again", icon=":material/refresh:", key="drv_quiz_restart", use_container_width=True):
                     st.session_state.drv_quiz_score = 0
                     st.session_state.drv_quiz_streak = 0
                     load_new_mystery_driver()
