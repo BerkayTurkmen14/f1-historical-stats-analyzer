@@ -11,29 +11,55 @@ import requests
 import time
 from datetime import date
 from functools import lru_cache
+from urllib.parse import unquote
 
 BASE_URL = "https://api.jolpi.ca/ergast/f1"
-REQUEST_DELAY = 0.3  # small delay between requests to be nice to the API
+REQUEST_DELAY = 0.25  # small delay between requests to be nice to the API
+
+_SESSION = requests.Session()
+_SESSION.headers.update({"User-Agent": "F1-Historical-Stats-Analyzer/2.0"})
+
+_WIKI_SESSION = requests.Session()
+_WIKI_SESSION.headers.update(
+    {"User-Agent": "F1-Historical-Stats-Analyzer/2.0 (https://github.com/f1-stats-analyzer)"}
+)
+
+
+def _request_mrdata(url: str, timeout: int = 15) -> dict:
+    """Fetches a Jolpica-F1 JSON URL with retry & backoff on 429/5xx."""
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            response = _SESSION.get(url, timeout=timeout)
+            if response.status_code == 429:
+                retry_after = response.headers.get("Retry-After")
+                wait = float(retry_after) if retry_after and retry_after.isdigit() else 1.5 * (attempt + 1)
+                time.sleep(min(wait, 8.0))
+                continue
+            if 500 <= response.status_code < 600:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            response.raise_for_status()
+            time.sleep(REQUEST_DELAY)
+            return response.json().get("MRData", {})
+        except requests.RequestException as exc:
+            last_exc = exc
+            time.sleep(1.0 * (attempt + 1))
+    if last_exc:
+        raise last_exc
+    raise requests.HTTPError(f"Failed to fetch {url} after retries")
 
 
 @lru_cache(maxsize=256)
 def _get(endpoint: str, limit: int = 100) -> dict:
     url = f"{BASE_URL}/{endpoint}.json?limit={limit}"
-    for attempt in range(3):
-        response = requests.get(url, timeout=15)
-        if response.status_code == 429:
-            time.sleep(1.5 * (attempt + 1))  # Rate limit varsa bekle ve tekrar dene
-            continue
-        response.raise_for_status()
-        time.sleep(REQUEST_DELAY)
-        return response.json()["MRData"]
-    response.raise_for_status()
+    return _request_mrdata(url)
 
 
 def get_driver_standings(season: int) -> list[dict]:
     """Returns the final driver standings for a given season."""
     data = _get(f"{season}/driverStandings")
-    standings_lists = data["StandingsTable"]["StandingsLists"]
+    standings_lists = data.get("StandingsTable", {}).get("StandingsLists", [])
     if not standings_lists:
         return []
     return standings_lists[0]["DriverStandings"]
@@ -42,29 +68,21 @@ def get_driver_standings(season: int) -> list[dict]:
 def get_constructor_standings(season: int) -> list[dict]:
     """Returns the final constructor standings for a given season."""
     data = _get(f"{season}/constructorStandings")
-    standings_lists = data["StandingsTable"]["StandingsLists"]
+    standings_lists = data.get("StandingsTable", {}).get("StandingsLists", [])
     if not standings_lists:
         return []
     return standings_lists[0]["ConstructorStandings"]
 
 
-def get_season_race_results(season: int) -> list[dict]:
-    """Returns the results of EVERY race in a season using pagination."""
+@lru_cache(maxsize=64)
+def _get_season_race_results_cached(season: int) -> tuple[dict, ...]:
+    """Cached paginated fetch of every race result in a season."""
     races_by_round: dict[str, dict] = {}
     offset = 0
     limit = 100
     while True:
         url = f"{BASE_URL}/{season}/results.json?limit={limit}&offset={offset}"
-        response = None
-        for attempt in range(3):
-            response = requests.get(url, timeout=15)
-            if response.status_code == 429:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            break
-        if response is None or response.status_code != 200:
-            break
-        data = response.json().get("MRData", {})
+        data = _request_mrdata(url)
         races = data.get("RaceTable", {}).get("Races", [])
         if not races:
             break
@@ -79,8 +97,53 @@ def get_season_race_results(season: int) -> list[dict]:
         offset += limit
         if offset >= total:
             break
-        time.sleep(0.2)
-    return sorted(races_by_round.values(), key=lambda r: int(r["round"]))
+    return tuple(sorted(races_by_round.values(), key=lambda r: int(r["round"])))
+
+
+def get_season_race_results(season: int) -> list[dict]:
+    """Returns the results of EVERY race in a season using pagination (cached)."""
+    return list(_get_season_race_results_cached(season))
+
+
+def get_season_positions(season: int) -> dict[str, list[tuple[int, int, str]]]:
+    """Returns per-driver finishing positions as [(round, pos, race_name), ...]."""
+    races = get_season_race_results(season)
+    positions: dict[str, list[tuple[int, int, str]]] = {}
+    for race in races:
+        rnd = int(race["round"])
+        r_name = race["raceName"]
+        for res in race.get("Results", []):
+            code = res.get("Driver", {}).get("code")
+            pos = res.get("position")
+            if code and pos and str(pos).isdigit():
+                positions.setdefault(code, []).append((rnd, int(pos), r_name))
+    return positions
+
+
+def get_season_cumulative_points(season: int) -> dict[str, list[tuple[int, float, str]]]:
+    """Returns per-driver cumulative GP points as [(round, cumulative_pts, race_name), ...]."""
+    races = get_season_race_results(season)
+    raw_pts: dict[str, list[tuple[int, float, str]]] = {}
+    for race in races:
+        rnd = int(race["round"])
+        r_name = race["raceName"]
+        for res in race.get("Results", []):
+            code = res.get("Driver", {}).get("code")
+            pts = float(res.get("points", 0) or 0)
+            if code:
+                raw_pts.setdefault(code, []).append((rnd, pts, r_name))
+
+    cumulative: dict[str, list[tuple[int, float, str]]] = {}
+    for code, entries in raw_pts.items():
+        entries.sort(key=lambda x: x[0])
+        running = 0.0
+        out = []
+        for rnd, pts, r_name in entries:
+            running += pts
+            out.append((rnd, running, r_name))
+        cumulative[code] = out
+    return cumulative
+
 
 def get_driver_points_progression(season: int) -> tuple[list[str], dict[str, list[float]]]:
     """
@@ -97,7 +160,11 @@ def get_driver_points_progression(season: int) -> tuple[list[str], dict[str, lis
     progression: dict[str, list[float]] = {}
 
     for race in races:
-        race_points = {r["Driver"]["code"]: float(r["points"]) for r in race["Results"]}
+        race_points = {
+            r["Driver"]["code"]: float(r["points"])
+            for r in race["Results"]
+            if "code" in r.get("Driver", {})
+        }
 
         # Update the running total for every driver in this race
         for code, pts in race_points.items():
@@ -120,31 +187,61 @@ def get_driver_points_progression(season: int) -> tuple[list[str], dict[str, lis
 def get_driver_stats_summary(season: int) -> dict[str, dict]:
     """
     Builds a per-driver summary for a season by scanning every race result.
-    Returns: {"VER": {"name": "Max Verstappen", "wins": 9, "podiums": 14,
-                       "points": 437.0, "races": 22}, ...}
+    Includes wins, podiums, top5 finishes, DNFs, best finish, team, points, and races.
     """
     races = get_season_race_results(season)
     stats: dict[str, dict] = {}
 
     for race in races:
         for result in race["Results"]:
-            code = result["Driver"]["code"]
-            name = f"{result['Driver']['givenName']} {result['Driver']['familyName']}"
-            points = float(result["points"])
-            position = result["position"]
+            driver = result.get("Driver", {})
+            code = driver.get("code")
+            if not code:
+                continue
+            name = f"{driver.get('givenName', '')} {driver.get('familyName', '')}".strip()
+            team = result.get("Constructor", {}).get("name", "")
+            points = float(result.get("points", 0) or 0)
+            position = str(result.get("position", ""))
+            pos_text = str(result.get("positionText", ""))
+            status = str(result.get("status", ""))
 
             entry = stats.setdefault(
-                code, {"name": name, "wins": 0, "podiums": 0, "points": 0.0, "races": 0}
+                code,
+                {
+                    "name": name,
+                    "team": team,
+                    "wins": 0,
+                    "podiums": 0,
+                    "top5": 0,
+                    "dnfs": 0,
+                    "points": 0.0,
+                    "races": 0,
+                    "best_finish": None,
+                },
             )
             entry["races"] += 1
             entry["points"] += points
+            if team:
+                entry["team"] = team
+
+            # Classify whether the driver finished the race (Finished or lapped)
+            if status:
+                finished = (status == "Finished" or status.startswith("+") or "Lap" in status) and pos_text.isdigit()
+            else:
+                finished = pos_text.isdigit()
+            if not finished:
+                entry["dnfs"] += 1
 
             if position.isdigit():
                 pos = int(position)
+                if entry["best_finish"] is None or pos < entry["best_finish"]:
+                    entry["best_finish"] = pos
                 if pos == 1:
                     entry["wins"] += 1
                 if pos <= 3:
                     entry["podiums"] += 1
+                if pos <= 5:
+                    entry["top5"] += 1
 
     return stats
 
@@ -238,16 +335,7 @@ def get_driver_career_stats(driver_id: str) -> list[dict]:
     limit = 100
     while True:
         url = f"{BASE_URL}/drivers/{driver_id}/results.json?limit={limit}&offset={offset}"
-        response = None
-        for attempt in range(3):
-            response = requests.get(url, timeout=15)
-            if response.status_code == 429:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            break
-        if response is None or response.status_code != 200:
-            break
-        data = response.json().get("MRData", {})
+        data = _request_mrdata(url)
         races = data.get("RaceTable", {}).get("Races", [])
         if not races:
             break
@@ -256,7 +344,6 @@ def get_driver_career_stats(driver_id: str) -> list[dict]:
         offset += limit
         if offset >= total:
             break
-        time.sleep(0.25)
 
     by_season: dict[int, dict] = {}
     for race in all_races:
@@ -284,6 +371,226 @@ def get_driver_career_stats(driver_id: str) -> list[dict]:
 
     return sorted(by_season.values(), key=lambda x: x["season"])
 
+@lru_cache(maxsize=1)
+def _get_all_drivers_cached() -> tuple[dict, ...]:
+    """Fetches every F1 driver in history (1950–present) from Jolpica-F1."""
+    all_drivers: list[dict] = []
+    offset = 0
+    limit = 100
+    while True:
+        url = f"{BASE_URL}/drivers.json?limit={limit}&offset={offset}"
+        data = _request_mrdata(url)
+        drivers = data.get("DriverTable", {}).get("Drivers", [])
+        if not drivers:
+            break
+        all_drivers.extend(drivers)
+        total = int(data.get("total", 0))
+        offset += limit
+        if offset >= total:
+            break
+    all_drivers.sort(key=lambda d: (d.get("familyName", ""), d.get("givenName", "")))
+    return tuple(all_drivers)
+
+
+def get_all_drivers() -> list[dict]:
+    """Returns all Formula 1 drivers from 1950 to present (cached)."""
+    return list(_get_all_drivers_cached())
+
+
+F1_LEGENDS = {
+    "Michael Schumacher": "michael_schumacher",
+    "Ayrton Senna": "senna",
+    "Alain Prost": "prost",
+    "Sebastian Vettel": "vettel",
+    "Juan Manuel Fangio": "fangio",
+    "Niki Lauda": "lauda",
+    "Jim Clark": "clark",
+    "Jackie Stewart": "stewart",
+    "Mika Häkkinen": "hakkinen",
+    "Kimi Räikkönen": "raikkonen",
+    "Nigel Mansell": "mansell",
+    "Nelson Piquet": "piquet",
+    "Emerson Fittipaldi": "fittipaldi",
+    "Jenson Button": "button",
+    "Nico Rosberg": "rosberg",
+    "Damon Hill": "damon_hill",
+    "Jacques Villeneuve": "villeneuve",
+    "Gilles Villeneuve": "gilles_villeneuve",
+    "Mario Andretti": "mario_andretti",
+    "James Hunt": "hunt",
+    "Alberto Ascari": "ascari",
+    "Jack Brabham": "brabham",
+    "Graham Hill": "hill",
+    "Daniel Ricciardo": "ricciardo",
+    "Felipe Massa": "massa",
+    "Rubens Barrichello": "barrichello",
+}
+
+DRIVER_WIKI_TITLES = {
+    "michael_schumacher": "Michael_Schumacher",
+    "senna": "Ayrton_Senna",
+    "prost": "Alain_Prost",
+    "vettel": "Sebastian_Vettel",
+    "fangio": "Juan_Manuel_Fangio",
+    "lauda": "Niki_Lauda",
+    "clark": "Jim_Clark",
+    "stewart": "Jackie_Stewart",
+    "hakkinen": "Mika_Häkkinen",
+    "raikkonen": "Kimi_Räikkönen",
+    "mansell": "Nigel_Mansell",
+    "piquet": "Nelson_Piquet",
+    "fittipaldi": "Emerson_Fittipaldi",
+    "button": "Jenson_Button",
+    "rosberg": "Nico_Rosberg",
+    "damon_hill": "Damon_Hill",
+    "villeneuve": "Jacques_Villeneuve",
+    "gilles_villeneuve": "Gilles_Villeneuve",
+    "mario_andretti": "Mario_Andretti",
+    "hunt": "James_Hunt",
+    "ascari": "Alberto_Ascari",
+    "brabham": "Jack_Brabham",
+    "hill": "Graham_Hill",
+    "ricciardo": "Daniel_Ricciardo",
+    "massa": "Felipe_Massa",
+    "barrichello": "Rubens_Barrichello",
+    "hamilton": "Lewis_Hamilton",
+    "max_verstappen": "Max_Verstappen",
+    "alonso": "Fernando_Alonso",
+    "leclerc": "Charles_Leclerc",
+    "norris": "Lando_Norris",
+    "piastri": "Oscar_Piastri",
+    "russell": "George_Russell_(racing_driver)",
+    "antonelli": "Kimi_Antonelli",
+    "sainz": "Carlos_Sainz_Jr.",
+    "bottas": "Valtteri_Bottas",
+    "perez": "Sergio_Pérez",
+    "ocon": "Esteban_Ocon",
+    "gasly": "Pierre_Gasly",
+    "albon": "Alexander_Albon",
+    "stroll": "Lance_Stroll",
+    "hulkenberg": "Nico_Hülkenberg",
+    "tsunoda": "Yuki_Tsunoda",
+    "bearman": "Oliver_Bearman",
+    "lawson": "Liam_Lawson",
+    "hadjar": "Isack_Hadjar",
+    "bortoleto": "Gabriel_Bortoleto",
+    "colapinto": "Franco_Colapinto",
+}
+
+
+_HOF_BASE = (
+    "https://media.formula1.com/image/upload/"
+    "c_fill,g_face,w_480,h_480/q_auto/v1740000001/"
+    "fom-website/manual/Hall%20of%20Fame%202024"
+)
+_F1_STUDIO_BASE = "https://media.formula1.com/content/dam/fom-website/drivers"
+
+# Curated official Formula 1 studio race-suit headshots & official F1 Hall of Fame racing portraits
+OFFICIAL_F1_PORTRAITS = {
+    # Official Formula 1 race-suit studio headshots (retired / recent modern drivers)
+    "vettel": f"{_F1_STUDIO_BASE}/S/SEBVET01_Sebastian_Vettel/sebvet01.png",
+    "raikkonen": f"{_F1_STUDIO_BASE}/K/KIMRAI01_Kimi_Raikkonen/kimrai01.png",
+    "ricciardo": f"{_F1_STUDIO_BASE}/D/DANRIC01_Daniel_Ricciardo/danric01.png",
+    "bottas": f"{_F1_STUDIO_BASE}/V/VALBOT01_Valtteri_Bottas/valbot01.png",
+    "perez": f"{_F1_STUDIO_BASE}/S/SERPER01_Sergio_Perez/serper01.png",
+    "magnussen": f"{_F1_STUDIO_BASE}/K/KEVMAG01_Kevin_Magnussen/kevmag01.png",
+    "grosjean": f"{_F1_STUDIO_BASE}/R/ROMGRO01_Romain_Grosjean/romgro01.png",
+    "kvyat": f"{_F1_STUDIO_BASE}/D/DANKVY01_Daniil_Kvyat/dankvy01.png",
+    "mick_schumacher": f"{_F1_STUDIO_BASE}/M/MICSCH02_Mick_Schumacher/micsch02.png",
+    "zhou": f"{_F1_STUDIO_BASE}/G/GUAZHO01_Guanyu_Zhou/guazho01.png",
+    "latifi": f"{_F1_STUDIO_BASE}/N/NICLAF01_Nicholas_Latifi/niclaf01.png",
+    "giovinazzi": f"{_F1_STUDIO_BASE}/A/ANTGIO01_Antonio_Giovinazzi/antgio01.png",
+    "sargeant": f"{_F1_STUDIO_BASE}/L/LOGSAR01_Logan_Sargeant/logsar01.png",
+    "kubica": f"{_F1_STUDIO_BASE}/R/ROBKUB01_Robert_Kubica/robkub01.png",
+    # Official Formula 1 Hall of Fame racing portraits (1950–2016 World Champions)
+    "farina": f"{_HOF_BASE}/GettyImages-856948472.webp",
+    "fangio": f"{_HOF_BASE}/GettyImages-827612408.webp",
+    "ascari": f"{_HOF_BASE}/GettyImages-106501211.webp",
+    "hawthorn": f"{_HOF_BASE}/GettyImages-1068321752.webp",
+    "brabham": f"{_HOF_BASE}/GettyImages-3323162.webp",
+    "phil_hill": f"{_HOF_BASE}/GettyImages-71183243.webp",
+    "hill": f"{_HOF_BASE}/GettyImages-864209082.webp",
+    "clark": f"{_HOF_BASE}/GettyImages-1328924500.webp",
+    "surtees": f"{_HOF_BASE}/GettyImages-3072443.webp",
+    "hulme": f"{_HOF_BASE}/GettyImages-1063718326.webp",
+    "stewart": f"{_HOF_BASE}/GettyImages-1443308803.webp",
+    "rindt": f"{_HOF_BASE}/GettyImages-831631668.webp",
+    "fittipaldi": f"{_HOF_BASE}/GettyImages-1189103543.webp",
+    "lauda": f"{_HOF_BASE}/GettyImages-525577811.webp",
+    "hunt": f"{_HOF_BASE}/GettyImages-827647160.webp",
+    "mario_andretti": f"{_HOF_BASE}/GettyImages-851859388.webp",
+    "scheckter": f"{_HOF_BASE}/GettyImages-79750356.webp",
+    "jones": f"{_HOF_BASE}/GettyImages-868507192.webp",
+    "piquet": f"{_HOF_BASE}/GettyImages-1066217104.webp",
+    "keke_rosberg": f"{_HOF_BASE}/GettyImages-464497739.webp",
+    "prost": f"{_HOF_BASE}/GettyImages-537112453.webp",
+    "senna": f"{_HOF_BASE}/GettyImages-659224375.webp",
+    "mansell": f"{_HOF_BASE}/GettyImages-865701928.webp",
+    "michael_schumacher": f"{_HOF_BASE}/GettyImages-72220757.webp",
+    "damon_hill": f"{_HOF_BASE}/GettyImages-868558648.webp",
+    "villeneuve": f"{_HOF_BASE}/GettyImages-52918273.webp",
+    "hakkinen": f"{_HOF_BASE}/GettyImages-647968497.webp",
+    "button": f"{_HOF_BASE}/GettyImages-91979303.webp",
+    "rosberg": f"{_HOF_BASE}/GettyImages-607523452.webp",
+}
+
+
+@lru_cache(maxsize=512)
+def get_driver_wiki_photo(
+    driver_id: str,
+    wiki_url: str | None = None,
+    driver_name: str | None = None,
+) -> str | None:
+    """
+    Returns an official Formula 1 studio headshot or Hall of Fame racing portrait
+    when available, falling back to Wikimedia Commons for other historic drivers.
+    """
+    if driver_id in OFFICIAL_F1_PORTRAITS:
+        return OFFICIAL_F1_PORTRAITS[driver_id]
+
+    title: str | None = None
+    if wiki_url and "/wiki/" in wiki_url:
+        title = unquote(wiki_url.split("/wiki/")[-1].split("#")[0])
+    elif driver_id in DRIVER_WIKI_TITLES:
+        title = DRIVER_WIKI_TITLES[driver_id]
+    else:
+        try:
+            data = _request_mrdata(f"{BASE_URL}/drivers/{driver_id}.json", timeout=10)
+            drvs = data.get("DriverTable", {}).get("Drivers", [])
+            if drvs and drvs[0].get("url") and "/wiki/" in drvs[0]["url"]:
+                title = unquote(drvs[0]["url"].split("/wiki/")[-1].split("#")[0])
+        except Exception:
+            pass
+    if not title and driver_name:
+        title = driver_name.replace(" ", "_")
+    if not title:
+        return None
+
+    try:
+        resp = _WIKI_SESSION.get(
+            "https://en.wikipedia.org/w/api.php",
+            params={
+                "action": "query",
+                "titles": title,
+                "prop": "pageimages",
+                "pithumbsize": 600,
+                "redirects": 1,
+                "format": "json",
+            },
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return None
+        pages = resp.json().get("query", {}).get("pages", {})
+        for page in pages.values():
+            thumb = page.get("thumbnail", {}).get("source")
+            if thumb:
+                return thumb
+    except Exception:
+        return None
+    return None
+
+
 WORLD_TITLES = {
     "hamilton": 7,
     "michael_schumacher": 7,
@@ -297,8 +604,8 @@ WORLD_TITLES = {
     "piquet": 3,
     "senna": 3,
     "ascari": 2,
-    "jim_clark": 2,
-    "graham_hill": 2,
+    "clark": 2,
+    "hill": 2,
     "fittipaldi": 2,
     "hakkinen": 2,
     "alonso": 2,
@@ -328,16 +635,44 @@ def get_driver_world_titles(driver_id: str) -> int:
     """Returns F1 World Championships count immediately without hitting rate limits."""
     return WORLD_TITLES.get(driver_id, 0)
 
+
 CHAMPIONSHIP_YEARS = {
-    "hamilton": {2008, 2014, 2015, 2017, 2018, 2019, 2020},
-    "max_verstappen": {2021, 2022, 2023, 2024},
+    "farina": {1950},
+    "fangio": {1951, 1954, 1955, 1956, 1957},
+    "ascari": {1952, 1953},
+    "hawthorn": {1958},
+    "brabham": {1959, 1960, 1966},
+    "phil_hill": {1961},
+    "hill": {1962, 1968},
+    "clark": {1963, 1965},
+    "surtees": {1964},
+    "hulme": {1967},
+    "stewart": {1969, 1971, 1973},
+    "rindt": {1970},
+    "fittipaldi": {1972, 1974},
+    "lauda": {1975, 1977, 1984},
+    "hunt": {1976},
+    "mario_andretti": {1978},
+    "scheckter": {1979},
+    "jones": {1980},
+    "piquet": {1981, 1983, 1987},
+    "keke_rosberg": {1982},
+    "prost": {1985, 1986, 1989, 1993},
+    "senna": {1988, 1990, 1991},
+    "mansell": {1992},
+    "michael_schumacher": {1994, 1995, 2000, 2001, 2002, 2003, 2004},
+    "damon_hill": {1996},
+    "villeneuve": {1997},
+    "hakkinen": {1998, 1999},
     "alonso": {2005, 2006},
-    "norris": {2025},
-    "antonelli": {2026},
+    "raikkonen": {2007},
+    "hamilton": {2008, 2014, 2015, 2017, 2018, 2019, 2020},
+    "button": {2009},
     "vettel": {2010, 2011, 2012, 2013},
     "rosberg": {2016},
-    "button": {2009},
-    "raikkonen": {2007},
+    "max_verstappen": {2021, 2022, 2023, 2024},
+    "norris": {2025},
+    "antonelli": {2026},
 }
 
 
@@ -345,7 +680,112 @@ def get_driver_championship_years(driver_id: str) -> set[int]:
     """Returns the set of seasons in which the driver won the World Championship."""
     return CHAMPIONSHIP_YEARS.get(driver_id, set())
 
+
+def summarize_career(career: list[dict], driver_id: str) -> dict:
+    """Computes cross-era career KPIs from season-by-season records."""
+    if not career:
+        return {
+            "seasons": 0,
+            "world_titles": get_driver_world_titles(driver_id),
+            "races": 0,
+            "wins": 0,
+            "podiums": 0,
+            "points": 0.0,
+            "win_rate": 0.0,
+            "podium_rate": 0.0,
+            "pts_per_race": 0.0,
+            "first_year": None,
+            "last_year": None,
+            "teams": [],
+        }
+    races = sum(int(r.get("races", 0)) for r in career)
+    wins = sum(int(r.get("wins", 0)) for r in career)
+    podiums = sum(int(r.get("podiums", 0)) for r in career)
+    points = sum(float(r.get("points", 0.0)) for r in career)
+    teams: list[str] = []
+    for r in career:
+        t = r.get("team")
+        if t and t not in teams:
+            teams.append(t)
+    return {
+        "seasons": len(career),
+        "world_titles": get_driver_world_titles(driver_id),
+        "races": races,
+        "wins": wins,
+        "podiums": podiums,
+        "points": points,
+        "win_rate": (wins / races * 100.0) if races else 0.0,
+        "podium_rate": (podiums / races * 100.0) if races else 0.0,
+        "pts_per_race": (points / races) if races else 0.0,
+        "first_year": int(career[0]["season"]),
+        "last_year": int(career[-1]["season"]),
+        "teams": teams,
+    }
+
+
 DRIVER_BIOS = {
+    "michael_schumacher": (
+        "Michael Schumacher redefined Formula 1 fitness, technical precision, and dominance, "
+        "winning 7 World Championships (2 with Benetton and 5 consecutive titles with Ferrari from 2000–2004). "
+        "His 91 career victories stood as the all-time record for over a decade."
+    ),
+    "senna": (
+        "Ayrton Senna is revered as one of the purest natural talents in motorsport history. "
+        "A 3-time World Champion with McLaren (1988, 1990, 1991), he was legendary for his "
+        "mesmerizing qualifying speed, wet-weather mastery, and fierce rivalry with Alain Prost."
+    ),
+    "prost": (
+        "Nicknamed 'The Professor', Alain Prost won 4 World Championships (1985, 1986, 1989, 1993) "
+        "through cerebral race management, smooth precision, and relentless consistency across "
+        "McLaren, Renault, Ferrari, and Williams."
+    ),
+    "fangio": (
+        "Juan Manuel Fangio dominated Formula 1's founding decade, capturing 5 World Championships "
+        "with four different constructors (Alfa Romeo, Maserati, Mercedes, and Ferrari) and achieving "
+        "an unmatched career win rate of nearly 47%."
+    ),
+    "lauda": (
+        "Niki Lauda won 3 World Championships with Ferrari (1975, 1977) and McLaren (1984). "
+        "Famed for his analytical brilliance and extraordinary comeback just six weeks after his "
+        "near-fatal 1976 Nürburgring crash, he became one of F1's defining figures."
+    ),
+    "vettel": (
+        "Sebastian Vettel claimed 4 consecutive World Championships with Red Bull Racing (2010–2013), "
+        "becoming F1's youngest-ever World Champion in 2010 before leading Ferrari's title challenges "
+        "and finishing his career at Aston Martin."
+    ),
+    "clark": (
+        "Jim Clark won 2 World Championships (1963, 1965) with Lotus and was widely regarded by "
+        "his peers as the fastest and cleanest driver of his generation, dominating across F1, "
+        "Indy 500, and touring cars."
+    ),
+    "stewart": (
+        "Sir Jackie Stewart won 3 World Championships (1969, 1971, 1973) with Matra and Tyrrell. "
+        "Beyond his 27 victories in 99 starts, he spearheaded the safety revolution that saved "
+        "countless lives in motorsport."
+    ),
+    "hakkinen": (
+        "Mika Häkkinen won back-to-back World Championships for McLaren (1998, 1999) and earned "
+        "Michael Schumacher's deepest respect in one of Formula 1's most celebrated title rivalries."
+    ),
+    "raikkonen": (
+        "Known worldwide as 'The Iceman', Kimi Räikkönen won the 2007 World Championship for Ferrari "
+        "in dramatic fashion and competed across 19 seasons, becoming beloved for his blistering raw "
+        "speed and minimalist radio messages."
+    ),
+    "mansell": (
+        "Nigel Mansell captured the 1992 World Championship in dominant fashion with Williams, "
+        "earning 'Il Leone' status among tifosi and British fans for his fearless wheel-to-wheel "
+        "overtaking and dramatic late-braking style."
+    ),
+    "button": (
+        "Jenson Button won the fairytale 2009 World Championship with Brawn GP and built a 17-season "
+        "career renowned for ultra-smooth tire management and tactical brilliance in changing wet conditions."
+    ),
+    "rosberg": (
+        "Nico Rosberg won the 2016 World Championship with Mercedes after an intense, multi-year "
+        "intra-team battle against Lewis Hamilton, retiring five days later at the summit of the sport."
+    ),
     "hamilton": (
         "Lewis Hamilton is one of the most successful drivers in Formula 1 history with "
         "7 World Championships (2008, 2014, 2015, 2017–2020). After starting his career at "

@@ -19,20 +19,53 @@ from urllib.parse import quote
 
 BASE_URL = "https://api.openf1.org/v1"
 
+_SESSION = requests.Session()
+_SESSION.headers.update({"User-Agent": "F1-Historical-Stats-Analyzer/2.0"})
+
+
+def _get_url(url: str, params: dict | None = None, timeout: int = 20) -> list[dict]:
+    """Fetches an OpenF1 endpoint with retry & backoff on 429/5xx."""
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            response = _SESSION.get(url, params=params, timeout=timeout)
+            if response.status_code == 404:
+                return []
+            if response.status_code == 429:
+                retry_after = response.headers.get("Retry-After")
+                wait = float(retry_after) if retry_after and retry_after.isdigit() else 1.5 * (attempt + 1)
+                time.sleep(min(wait, 8.0))
+                continue
+            if 500 <= response.status_code < 600:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            response.raise_for_status()
+            time.sleep(0.25)
+            return response.json()
+        except requests.RequestException as exc:
+            last_exc = exc
+            time.sleep(1.0 * (attempt + 1))
+    if last_exc:
+        raise last_exc
+    raise requests.HTTPError(f"OpenF1 rate limit or error on {url}")
+
 
 def _get(endpoint: str, params: dict | None = None) -> list[dict]:
-    url = f"{BASE_URL}/{endpoint}"
-    for attempt in range(3):
-        response = requests.get(url, params=params or {}, timeout=15)
-        if response.status_code == 404:
-            return []  # Veri yoksa (ör. test gününde sürmeyen pilot) uygulama çökmesin
-        if response.status_code == 429:
-            time.sleep(1.5 * (attempt + 1))
-            continue
-        response.raise_for_status()
-        time.sleep(0.3)
-        return response.json()
-    response.raise_for_status()
+    return _get_url(f"{BASE_URL}/{endpoint}", params=params or {}, timeout=15)
+
+
+def _format_driver_name(raw: str | None, fallback: str) -> str:
+    """Converts OpenF1's 'Max VERSTAPPEN' format to clean 'Max Verstappen'."""
+    if not raw:
+        return fallback
+    parts = raw.split()
+    out = []
+    for p in parts:
+        if p.isupper() and len(p) > 2:
+            out.append(p.capitalize())
+        else:
+            out.append(p)
+    return " ".join(out)
 
 
 def get_latest_session() -> dict | None:
@@ -58,35 +91,75 @@ def get_session_drivers(session_key="latest") -> dict[int, dict]:
     return {d["driver_number"]: d for d in drivers}
 
 
+def _backfill_missing_drivers(drivers: dict[int, dict], needed_nums: set[int]) -> dict[int, dict]:
+    """
+    Fills in metadata for drivers who scored points earlier in the season
+    but didn't participate in the latest session (so they don't appear as 'Unknown').
+    """
+    missing = {n for n in needed_nums if n not in drivers or not drivers[n].get("headshot_url")}
+    if not missing:
+        return drivers
+
+    latest = get_latest_session()
+    year = latest.get("year") if latest else None
+    if not year:
+        return drivers
+
+    try:
+        sessions = _get("sessions", {"year": year, "session_name": "Race"})
+    except Exception:
+        return drivers
+
+    # Scan a few earlier races (from recent to start of season) until missing drivers are resolved
+    checked = 0
+    for sess in reversed(sessions[:-1]):
+        if not missing or checked >= 5:
+            break
+        checked += 1
+        try:
+            prev_drivers = get_session_drivers(sess["session_key"])
+        except Exception:
+            continue
+        for num in list(missing):
+            if num in prev_drivers:
+                info = prev_drivers[num]
+                if num not in drivers:
+                    drivers[num] = info
+                else:
+                    merged_info = dict(info)
+                    merged_info.update({k: v for k, v in drivers[num].items() if v})
+                    drivers[num] = merged_info
+                if drivers[num].get("headshot_url") and drivers[num].get("team_name"):
+                    missing.discard(num)
+    return drivers
+
+
 def get_current_driver_standings(session_key="latest") -> list[dict]:
     """
     Returns the driver championship standings as of the latest available race,
-    merged with driver name/team/photo info. Usually available within minutes
-    of the race finishing, much faster than Jolpica's weekly update.
-
-    Returns a list of dicts sorted by position, e.g.:
-    [{"position": 1, "position_start": 1, "points": 437, "name": "Max Verstappen",
-      "team": "Red Bull Racing", "code": "VER", "headshot_url": "https://..."}, ...]
+    merged with driver name/team/photo/team_colour info and position-change data.
     """
     standings = _get("championship_drivers", {"session_key": session_key})
     if not standings:
         return []
 
     drivers = get_session_drivers(session_key)
+    needed_nums = {s["driver_number"] for s in standings}
+    drivers = _backfill_missing_drivers(drivers, needed_nums)
 
     merged = []
     for s in standings:
-        driver_info = drivers.get(s["driver_number"], {})
-        if not driver_info and str(s["driver_number"]) == "31":
-            driver_info = {"full_name": "Esteban OCON", "team_name": "Haas F1 Team"}
+        num = s["driver_number"]
+        driver_info = drivers.get(num, {})
         merged.append(
             {
                 "position": s["position_current"],
-                "position_start": s["position_start"],
+                "position_start": s.get("position_start"),
                 "points": s["points_current"],
-                "name": driver_info.get("full_name", f"#{s['driver_number']}"),
-                "team": driver_info.get("team_name", "Unknown"),
-                "code": driver_info.get("name_acronym", "???"),
+                "name": _format_driver_name(driver_info.get("full_name"), f"Driver #{num}"),
+                "team": driver_info.get("team_name") or "—",
+                "team_colour": driver_info.get("team_colour"),
+                "code": driver_info.get("name_acronym") or f"#{num}",
                 "headshot_url": _upgrade_headshot_url(driver_info.get("headshot_url")),
             }
         )
@@ -98,16 +171,25 @@ def get_current_driver_standings(session_key="latest") -> list[dict]:
 def get_current_team_standings(session_key="latest") -> list[dict]:
     """
     Returns the constructor (team) championship standings as of the latest
-    available race. Returns a list of dicts sorted by position, e.g.:
-    [{"position": 1, "position_start": 1, "points": 833, "team": "McLaren"}, ...]
+    available race, including position_start and team_colour when available.
     """
     standings = _get("championship_teams", {"session_key": session_key})
+    team_colors: dict[str, str] = {}
+    try:
+        drivers = get_session_drivers(session_key)
+        for d in drivers.values():
+            if d.get("team_name") and d.get("team_colour"):
+                team_colors[d["team_name"]] = d["team_colour"]
+    except Exception:
+        pass
+
     rows = [
         {
             "position": s["position_current"],
-            "position_start": s["position_start"],
+            "position_start": s.get("position_start"),
             "points": s["points_current"],
             "team": s["team_name"],
+            "team_colour": team_colors.get(s["team_name"]),
         }
         for s in standings
     ]
@@ -155,9 +237,7 @@ def get_lap_trace(session_key: int, driver_number: int, date_start_iso: str, dur
         f"{BASE_URL}/location?session_key={session_key}&driver_number={driver_number}"
         f"&date>={quote(start_dt.isoformat())}&date<={quote(end_dt.isoformat())}"
     )
-    response = requests.get(url, timeout=20)
-    response.raise_for_status()
-    return response.json()
+    return _get_url(url, timeout=20)
 
 
 def get_driver_meta_for_year(year: int) -> dict[str, dict]:
@@ -206,9 +286,17 @@ def get_lap_telemetry(session_key: int, driver_number: int, date_start_iso: str,
         f"{BASE_URL}/car_data?session_key={session_key}&driver_number={driver_number}"
         f"&date>={quote(start_dt.isoformat())}&date<={quote(end_dt.isoformat())}"
     )
-    response = requests.get(url, timeout=20)
-    response.raise_for_status()
-    return response.json()
+    return _get_url(url, timeout=20)
+
+
+def get_driver_laps(session_key: int, driver_number: int) -> dict[int, dict]:
+    """Returns valid laps keyed by lap_number for a specific driver in a session."""
+    laps = _get("laps", {"session_key": session_key, "driver_number": driver_number})
+    return {
+        int(l["lap_number"]): l
+        for l in laps
+        if l.get("lap_number") and l.get("lap_duration") and l.get("date_start")
+    }
 
 
 def get_driver_fastest_lap(session_key: int, driver_number: int) -> dict | None:

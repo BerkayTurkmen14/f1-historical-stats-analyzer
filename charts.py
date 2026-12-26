@@ -70,25 +70,27 @@ def build_constructor_standings_fig(season: int) -> plt.Figure:
 
 # --- Shared Plotly Theme Helper ---
 def _apply_plotly_theme(fig: go.Figure, theme: dict, title: str) -> None:
-    is_light = theme["bg"].upper() in ("#FFFFFF", "#FFF")
+    is_light = theme["bg"].upper() in ("#FFFFFF", "#FFF", "#F8F9FB")
     fig.update_layout(
         template="plotly_white" if is_light else "plotly_dark",
-        title=dict(text=title, font=dict(color=theme["text"])),
+        title=dict(text=title, x=0.01, xanchor="left", font=dict(color=theme["text"], size=16)),
         paper_bgcolor=theme["bg"],
         plot_bgcolor=theme["card_bg"],
-        font=dict(color=theme["text"]),
+        font=dict(color=theme["text"], family="Inter, -apple-system, BlinkMacSystemFont, sans-serif"),
         legend=dict(font=dict(color=theme["text"])),
-        margin=dict(l=20, r=20, t=50, b=20),
+        margin=dict(l=48, r=24, t=68, b=36),
     )
     fig.update_xaxes(
         gridcolor=theme["border"],
         tickfont=dict(color=theme["text"]),
         title_font=dict(color=theme["text"]),
+        zerolinecolor=theme["border"],
     )
     fig.update_yaxes(
         gridcolor=theme["border"],
         tickfont=dict(color=theme["text"]),
         title_font=dict(color=theme["text"]),
+        zerolinecolor=theme["border"],
     )
 
 
@@ -124,13 +126,13 @@ def build_comparison_plotly(season: int, driver_codes: list[str], theme: dict, p
 TEAM_COLORS = {
     "Mercedes": "#00D2BE",
     "Ferrari": "#DC0000",
-    "Red Bull": "#0600EF",
-    "Red Bull Racing": "#0600EF",
-    "McLaren": "#FF8700",
+    "Red Bull": "#3671C6",
+    "Red Bull Racing": "#3671C6",
+    "McLaren": "#FF8000",
     "Aston Martin": "#006F62",
     "Alpine F1 Team": "#0090FF",
     "Alpine": "#0090FF",
-    "Renault": "#FFF500",
+    "Renault": "#F5D000",
     "Williams": "#005AFF",
     "Racing Bulls": "#6692FF",
     "RB F1 Team": "#6692FF",
@@ -138,11 +140,39 @@ TEAM_COLORS = {
     "Toro Rosso": "#469BFF",
     "Haas F1 Team": "#B6BABD",
     "Sauber": "#52E252",
+    "Kick Sauber": "#52E252",
+    "Audi": "#E10600",
+    "Cadillac": "#C5A059",
     "Alfa Romeo": "#900000",
     "Force India": "#F596C8",
     "Racing Point": "#F596C8",
     "Lotus F1": "#FFB800",
+    "Team Lotus": "#FFB800",
+    "Lotus": "#1A6B4A",
+    "Lotus-Ford": "#1A6B4A",
+    "Lotus-Climax": "#1A6B4A",
+    "Lotus-Honda": "#FACC15",
     "Brawn": "#B8FF00",
+    "Benetton": "#00A8E8",
+    "Tyrrell": "#1E40AF",
+    "Brabham": "#0F4C81",
+    "Jordan": "#EAB308",
+    "BAR": "#94A3B8",
+    "Honda": "#E2E8F0",
+    "BMW Sauber": "#1D4ED8",
+    "Toyota": "#EF4444",
+    "Matra": "#2563EB",
+    "Maserati": "#B91C1C",
+    "Cooper": "#15803D",
+    "BRM": "#065F46",
+    "Ligier": "#0284C7",
+    "March": "#EA580C",
+    "Stewart": "#64748B",
+    "Jaguar": "#16A34A",
+    "Toleman": "#3B82F6",
+    "Minardi": "#334155",
+    "Arrows": "#F97316",
+    "Prost": "#1D4ED8",
 }
 
 
@@ -156,30 +186,515 @@ def build_career_plotly(
     champ_years = champ_years or set()
 
     bar_colors = [TEAM_COLORS.get(t, theme["accent"]) for t in df["team"]]
-    labels = ["🏆" if int(s) in champ_years else "" for s in df["season"]]
+    max_pts = float(df["points"].max()) if not df.empty else 10.0
+    seasons_int = [int(s) for s in df["season"]]
 
     fig = go.Figure()
     fig.add_trace(
         go.Bar(
-            x=df["season"],
+            x=seasons_int,
             y=df["points"],
             name="Points",
             marker=dict(color=bar_colors, line=dict(color=theme["bg"], width=0.5)),
-            text=labels,
-            textposition="outside",
-            textfont=dict(size=15),
-            hovertemplate="Season %{x}<br>Team: %{customdata[0]}<br>Points: %{y:.0f}<br>Wins: %{customdata[1]}<extra></extra>",
-            customdata=df[["team", "wins"]].values,
+            hovertemplate=(
+                "<b>Season %{x}</b><br>"
+                "Team: %{customdata[0]}<br>"
+                "Points: <b>%{y:.0f}</b><br>"
+                "Wins: <b>%{customdata[1]}</b> · Podiums: <b>%{customdata[2]}</b>"
+                "<extra></extra>"
+            ),
+            customdata=df[["team", "wins", "podiums"]].values,
         )
     )
+    for _, row in df.iterrows():
+        yr = int(row["season"])
+        if yr in champ_years:
+            fig.add_annotation(
+                x=yr,
+                y=float(row["points"]),
+                text="🏆",
+                showarrow=False,
+                yshift=18,
+                font=dict(size=18),
+            )
     _apply_plotly_theme(fig, theme, f"{driver_name} — Points per Season")
     fig.update_layout(
         xaxis_title="Season",
         yaxis_title="Championship Points",
-        yaxis=dict(range=[0, max(df["points"].max() * 1.15, 10)]),
+        yaxis=dict(range=[0, max(max_pts * 1.24, 15)]),
+        height=430,
     )
-    fig.update_xaxes(dtick=1)
+    fig.update_xaxes(
+        type="linear",
+        dtick=1,
+        tickmode="linear",
+        tickangle=-45 if len(seasons_int) > 10 else 0,
+        range=[min(seasons_int) - 0.6, max(seasons_int) + 0.6],
+    )
     return fig
+
+
+def build_career_wins_podiums_plotly(
+    driver_name: str,
+    career: list[dict],
+    theme: dict,
+    champ_years: set[int] | None = None,
+) -> go.Figure:
+    """Season-by-season Wins & Podiums chart — ideal for cross-era F1 legends."""
+    df = pd.DataFrame(career)
+    champ_years = champ_years or set()
+    seasons_int = [int(s) for s in df["season"]]
+    max_val = max(int(df["podiums"].max()), int(df["wins"].max()), 3) if not df.empty else 5
+
+    is_light = theme["bg"].upper() in ("#FFFFFF", "#FFF", "#F8F9FB")
+    pod_color = "rgba(100, 116, 139, 0.35)" if is_light else "rgba(148, 163, 184, 0.32)"
+    win_colors = [TEAM_COLORS.get(t, theme["accent"]) for t in df["team"]]
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            x=seasons_int,
+            y=df["podiums"],
+            name="Podiums",
+            marker=dict(color=pod_color, line=dict(color=theme["border"], width=0.8)),
+            hovertemplate=(
+                "<b>Season %{x}</b> (%{customdata[0]})<br>"
+                "Podiums: <b>%{y}</b> · Races: %{customdata[1]}<extra></extra>"
+            ),
+            customdata=df[["team", "races"]].values,
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            x=seasons_int,
+            y=df["wins"],
+            name="Wins",
+            marker=dict(color=win_colors, line=dict(color=theme["bg"], width=0.5)),
+            hovertemplate=(
+                "<b>Season %{x}</b> (%{customdata[0]})<br>"
+                "Wins: <b>%{y}</b> · Points: %{customdata[1]:.0f}<extra></extra>"
+            ),
+            customdata=df[["team", "points"]].values,
+        )
+    )
+
+    for _, row in df.iterrows():
+        yr = int(row["season"])
+        if yr in champ_years:
+            top_y = max(float(row["podiums"]), float(row["wins"]))
+            fig.add_annotation(
+                x=yr,
+                y=top_y,
+                text="🏆",
+                showarrow=False,
+                yshift=18,
+                font=dict(size=18),
+            )
+
+    _apply_plotly_theme(fig, theme, f"{driver_name} — Wins & Podiums per Season")
+    fig.update_layout(
+        barmode="overlay",
+        xaxis_title="Season",
+        yaxis_title="Count",
+        yaxis=dict(range=[0, max(max_val * 1.28, 4)]),
+        height=430,
+        margin=dict(l=48, r=24, t=78, b=42),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+    )
+    fig.update_xaxes(
+        type="linear",
+        dtick=1,
+        tickmode="linear",
+        tickangle=-45 if len(seasons_int) > 10 else 0,
+        range=[min(seasons_int) - 0.6, max(seasons_int) + 0.6],
+    )
+    return fig
+
+
+def build_career_comparison_plotly(
+    d1_name: str,
+    d1_career: list[dict],
+    d1_color: str,
+    d2_name: str,
+    d2_career: list[dict],
+    d2_color: str,
+    theme: dict,
+    metric: str = "wins",
+    align: str = "career_year",
+) -> go.Figure:
+    """
+    Compares two drivers' cumulative career arcs (Wins, Podiums, or Points),
+    aligned either by Career Season # (1..N) or Calendar Year (1950..2026).
+    """
+    metric_meta = {
+        "wins": ("Cumulative Wins", "Wins"),
+        "podiums": ("Cumulative Podiums", "Podiums"),
+        "points": ("Cumulative Points", "Points"),
+    }
+    y_title, unit_lbl = metric_meta.get(metric, ("Cumulative Wins", "Wins"))
+
+    def _series(career: list[dict]):
+        xs, ys, years, teams = [], [], [], []
+        running = 0.0
+        for idx, r in enumerate(career, start=1):
+            running += float(r.get(metric, 0) or 0)
+            xs.append(idx if align == "career_year" else int(r["season"]))
+            ys.append(running)
+            years.append(int(r["season"]))
+            teams.append(r.get("team", ""))
+        return xs, ys, years, teams
+
+    x1, y1, yr1, tm1 = _series(d1_career)
+    x2, y2, yr2, tm2 = _series(d2_career)
+
+    fig = go.Figure()
+    for name, xs, ys, yrs, tms, color, dash in [
+        (d1_name, x1, y1, yr1, tm1, d1_color, "solid"),
+        (d2_name, x2, y2, yr2, tm2, d2_color, "solid"),
+    ]:
+        if not xs:
+            continue
+        custom = [[yr, tm] for yr, tm in zip(yrs, tms)]
+        x_hover = "Career Season %{x} (%{customdata[0]})" if align == "career_year" else "Season %{x}"
+        fig.add_trace(
+            go.Scatter(
+                x=xs,
+                y=ys,
+                mode="lines+markers",
+                name=name,
+                line=dict(color=color, width=3, dash=dash),
+                marker=dict(size=6),
+                customdata=custom,
+                hovertemplate=(
+                    f"<b>{name}</b><br>{x_hover}<br>"
+                    f"Team: %{{customdata[1]}}<br>"
+                    f"{y_title}: <b>%{{y:.0f}}</b> {unit_lbl.lower()}<extra></extra>"
+                ),
+            )
+        )
+
+    title_suffix = "by Career Season #" if align == "career_year" else "by Calendar Year"
+    _apply_plotly_theme(fig, theme, f"{d1_name} vs {d2_name} — {y_title} ({title_suffix})")
+    fig.update_layout(
+        xaxis_title="Career Season #" if align == "career_year" else "Calendar Year",
+        yaxis_title=y_title,
+        height=440,
+        margin=dict(l=54, r=24, t=78, b=46),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+    )
+    if align == "career_year":
+        fig.update_xaxes(dtick=1)
+    return fig
+
+
+def build_h2h_tape_html(
+    d1: dict,
+    d2: dict,
+    rows: list[dict],
+    theme: dict,
+    duration_ms: int = 850,
+) -> str:
+    """
+    60 FPS requestAnimationFrame animated Tale of the Tape comparison card.
+    Bars smoothly expand outward from the center VS axis with staggered cascade
+    and synchronized count-up readouts whenever the tab becomes visible.
+    """
+    import json
+
+    payload = {
+        "d1": d1,
+        "d2": d2,
+        "rows": rows,
+        "durationMs": int(duration_ms),
+    }
+    data_json = json.dumps(payload)
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@700&family=Titillium+Web:wght@700;900&display=swap" rel="stylesheet" />
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body {{
+    background: {theme['bg']};
+    color: {theme['text']};
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    overflow: hidden;
+  }}
+  .h2h-wrap {{
+    margin: 4px 2px;
+    background: {theme['card_bg']};
+    border: 1px solid {theme['border']};
+    border-radius: 14px;
+    padding: 20px 22px 18px 22px;
+    box-shadow: {theme['shadow']};
+  }}
+  .h2h-header {{
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid {theme['border']};
+  }}
+  .h2h-drv {{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }}
+  .h2h-drv.right {{
+    justify-content: flex-end;
+    text-align: right;
+  }}
+  .h2h-avatar {{
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: top;
+    flex-shrink: 0;
+    background: {theme['row_alt']};
+  }}
+  .h2h-avatar-fb {{
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Titillium Web', sans-serif;
+    font-size: 1.25rem;
+    font-weight: 900;
+    color: #FFFFFF;
+    flex-shrink: 0;
+  }}
+  .h2h-name {{
+    font-family: 'Titillium Web', sans-serif;
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.15;
+    color: {theme['text']};
+  }}
+  .h2h-sub {{
+    font-size: 0.78rem;
+    color: {theme['muted']};
+    margin-top: 2px;
+  }}
+  .h2h-vs {{
+    font-family: 'Titillium Web', sans-serif;
+    font-weight: 900;
+    font-size: 0.96rem;
+    color: {theme['muted']};
+    background: {theme['row_alt']};
+    border: 1px solid {theme['border']};
+    border-radius: 999px;
+    padding: 4px 12px;
+  }}
+  .h2h-row {{
+    margin-bottom: 11px;
+  }}
+  .h2h-row:last-child {{
+    margin-bottom: 0;
+  }}
+  .h2h-row-top {{
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    font-size: 0.86rem;
+    margin-bottom: 5px;
+  }}
+  .h2h-val-l {{
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    text-align: left;
+  }}
+  .h2h-val-r {{
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    text-align: right;
+  }}
+  .h2h-metric-lbl {{
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.55px;
+    font-weight: 700;
+    color: {theme['muted']};
+    padding: 0 12px;
+  }}
+  .h2h-bar-track {{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    height: 8px;
+  }}
+  .h2h-bar-half {{
+    background: {theme['row_alt']};
+    border-radius: 999px;
+    overflow: hidden;
+    display: flex;
+  }}
+  .h2h-bar-half.left {{
+    justify-content: flex-end;
+  }}
+  .h2h-bar-fill {{
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    will-change: width;
+  }}
+</style>
+</head>
+<body>
+<div class="h2h-wrap" id="h2hCard"></div>
+<script>
+const CFG = {data_json};
+const card = document.getElementById("h2hCard");
+
+function avatarHtml(drv) {{
+  if (drv.photo) {{
+    return `<img class="h2h-avatar" src="${{drv.photo}}" referrerpolicy="no-referrer" style="border:2.5px solid ${{drv.color}};" onerror="this.outerHTML='<div class=\\'h2h-avatar-fb\\' style=\\'background:${{drv.color}};\\'>${{drv.initials}}</div>'" />`;
+  }}
+  return `<div class="h2h-avatar-fb" style="background:${{drv.color}};">${{drv.initials}}</div>`;
+}}
+
+function formatVal(v, kind) {{
+  if (kind === "pct") return `${{v.toFixed(1)}}%`;
+  return `${{Math.round(v)}}`;
+}}
+
+let rowsHtml = "";
+CFG.rows.forEach((r, idx) => {{
+  rowsHtml += `
+    <div class="h2h-row">
+      <div class="h2h-row-top">
+        <span class="h2h-val-l" id="vl_${{idx}}" style="color:${{r.c1_txt}};">0</span>
+        <span class="h2h-metric-lbl">${{r.label}}</span>
+        <span class="h2h-val-r" id="vr_${{idx}}" style="color:${{r.c2_txt}};">0</span>
+      </div>
+      <div class="h2h-bar-track">
+        <div class="h2h-bar-half left">
+          <div class="h2h-bar-fill" id="bl_${{idx}}" style="background:${{CFG.d1.color}};opacity:${{r.op1}};"></div>
+        </div>
+        <div class="h2h-bar-half">
+          <div class="h2h-bar-fill" id="br_${{idx}}" style="background:${{CFG.d2.color}};opacity:${{r.op2}};"></div>
+        </div>
+      </div>
+    </div>
+  `;
+}});
+
+card.innerHTML = `
+  <div class="h2h-header">
+    <div class="h2h-drv">
+      ${{avatarHtml(CFG.d1)}}
+      <div>
+        <div class="h2h-name">${{CFG.d1.name}}</div>
+        <div class="h2h-sub">${{CFG.d1.sub}}</div>
+      </div>
+    </div>
+    <div class="h2h-vs">VS</div>
+    <div class="h2h-drv right">
+      <div>
+        <div class="h2h-name">${{CFG.d2.name}}</div>
+        <div class="h2h-sub">${{CFG.d2.sub}}</div>
+      </div>
+      ${{avatarHtml(CFG.d2)}}
+    </div>
+  </div>
+  ${{rowsHtml}}
+`;
+
+let rafId = null;
+let hasPlayed = false;
+
+function easeOutCubic(t) {{
+  return 1 - Math.pow(1 - t, 3);
+}}
+
+function setZeroState() {{
+  CFG.rows.forEach((r, idx) => {{
+    document.getElementById(`bl_${{idx}}`).style.width = "0%";
+    document.getElementById(`br_${{idx}}`).style.width = "0%";
+    document.getElementById(`vl_${{idx}}`).textContent = formatVal(0, r.kind);
+    document.getElementById(`vr_${{idx}}`).textContent = formatVal(0, r.kind);
+  }});
+}}
+
+function playAnimation() {{
+  if (hasPlayed) return;
+  hasPlayed = true;
+  if (rafId) cancelAnimationFrame(rafId);
+
+  const duration = CFG.durationMs || 850;
+  const stagger = 55;
+  let startTs = null;
+
+  function step(ts) {{
+    if (!startTs) startTs = ts;
+    const elapsed = ts - startTs;
+    let allDone = true;
+
+    CFG.rows.forEach((r, idx) => {{
+      const local = Math.max(0, elapsed - idx * stagger);
+      const raw = Math.min(1, local / duration);
+      if (raw < 1) allDone = false;
+      const e = easeOutCubic(raw);
+
+      document.getElementById(`bl_${{idx}}`).style.width = `${{(r.w1 * e).toFixed(2)}}%`;
+      document.getElementById(`br_${{idx}}`).style.width = `${{(r.w2 * e).toFixed(2)}}%`;
+      document.getElementById(`vl_${{idx}}`).textContent = formatVal(r.v1 * e, r.kind);
+      document.getElementById(`vr_${{idx}}`).textContent = formatVal(r.v2 * e, r.kind);
+    }});
+
+    if (!allDone) {{
+      rafId = requestAnimationFrame(step);
+    }}
+  }}
+
+  rafId = requestAnimationFrame(step);
+}}
+
+function resetAnimation() {{
+  if (!hasPlayed) return;
+  hasPlayed = false;
+  if (rafId) cancelAnimationFrame(rafId);
+  setZeroState();
+}}
+
+function isFrameInViewport() {{
+  try {{
+    const fe = window.frameElement;
+    if (fe && window.parent) {{
+      const r = fe.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return false;
+      const vh = window.parent.innerHeight || 800;
+      return r.bottom > 40 && r.top < vh - 40;
+    }}
+  }} catch (e) {{}}
+  return true;
+}}
+
+function checkVisibility() {{
+  if (card.clientWidth < 50) {{
+    resetAnimation();
+    return;
+  }}
+  if (isFrameInViewport() && !hasPlayed) {{
+    playAnimation();
+  }}
+}}
+
+setZeroState();
+checkVisibility();
+setInterval(checkVisibility, 180);
+</script>
+</body>
+</html>"""
 
 def build_telemetry_plotly(traces: list[dict], theme: dict) -> go.Figure:
     """Compares speed (km/h) over normalized lap progress (0-100%) for 1 or 2 drivers."""
@@ -204,6 +719,16 @@ def build_telemetry_plotly(traces: list[dict], theme: dict) -> go.Figure:
         xaxis_title="Lap Progress (%)",
         yaxis_title="Speed (km/h)",
         hovermode="x unified",
+        height=400,
+        margin=dict(l=52, r=24, t=78, b=42),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0,
+            font=dict(color=theme["text"], size=12),
+        ),
     )
     fig.update_xaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
     fig.update_yaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
@@ -225,6 +750,11 @@ def build_stints_plotly(
     theme: dict,
     ordered_driver_nums: list[int] | None = None,) -> go.Figure:
     """Horizontal bar timeline showing tire compounds, ordered by final race position."""
+    is_light = theme["bg"].upper() in ("#FFFFFF", "#FFF", "#F8F9FB")
+    compound_colors = dict(COMPOUND_COLORS)
+    if is_light:
+        compound_colors["HARD"] = "#C7CBD4"
+
     fig = go.Figure()
     seen_compounds = set()
     for s in stints:
@@ -247,8 +777,8 @@ def build_stints_plotly(
                 legendgroup=compound,
                 showlegend=show_legend,
                 marker=dict(
-                    color=COMPOUND_COLORS.get(compound, "#888888"),
-                    line=dict(color=theme["bg"], width=1),
+                    color=compound_colors.get(compound, "#888888"),
+                    line=dict(color=theme["bg"], width=1.2),
                 ),
                 hovertemplate=f"<b>{acronym}</b> — {compound}<br>Laps {lap_start}–{lap_end} ({length} laps)<extra></extra>",
             )
@@ -259,7 +789,16 @@ def build_stints_plotly(
         barmode="overlay",
         xaxis_title="Lap Number",
         yaxis_title="Driver",
-        height=600,
+        height=610,
+        margin=dict(l=58, r=24, t=92, b=46),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0,
+            font=dict(color=theme["text"], size=12),
+        ),
     )
 
     if ordered_driver_nums:
@@ -271,7 +810,7 @@ def build_stints_plotly(
         if ordered_acronyms:
             fig.update_yaxes(categoryorder="array", categoryarray=list(reversed(ordered_acronyms)))
 
-        fig.update_xaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
+    fig.update_xaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
     fig.update_yaxes(title_font=dict(color=theme["text"]), tickfont=dict(color=theme["text"]))
     return fig
 
@@ -300,27 +839,41 @@ def make_driver_radar_chart(drivers_stats: list[dict], theme: dict) -> go.Figure
     # Avg Points/Race değerini 0-100 ölçeğine oturtmak için (maks 26 puan baz alındı)
     fig = go.Figure()
     for d in drivers_stats:
-        pts_norm = min((d.get("points_per_race", 0) / 26.0) * 100.0, 100.0)
+        ppr = float(d.get("points_per_race", 0) or 0)
+        pts_norm = min((ppr / 26.0) * 100.0, 100.0)
         values = [
-            d.get("win_pct", 0),
-            d.get("podium_pct", 0),
+            float(d.get("win_pct", 0) or 0),
+            float(d.get("podium_pct", 0) or 0),
             pts_norm,
-            d.get("finish_pct", 0),
-            d.get("top5_pct", 0),
+            float(d.get("finish_pct", 0) or 0),
+            float(d.get("top5_pct", 0) or 0),
+        ]
+        display_labels = [
+            f"{values[0]:.1f}%",
+            f"{values[1]:.1f}%",
+            f"{ppr:.2f} pts/race",
+            f"{values[3]:.1f}%",
+            f"{values[4]:.1f}%",
         ]
         # Grafiğin kapanması için ilk değeri sona tekrar ekle
         values_closed = values + [values[0]]
         cats_closed = categories + [categories[0]]
+        labels_closed = display_labels + [display_labels[0]]
 
         fig.add_trace(
             go.Scatterpolar(
                 r=values_closed,
                 theta=cats_closed,
+                customdata=labels_closed,
                 fill="toself",
-                opacity=0.65,
+                opacity=0.62,
                 name=d["name"],
-                line=dict(color=d.get("color", theme["accent"]), width=2.5),
-                hovertemplate="%{theta}: <b>%{r:.1f}</b><extra>" + d["name"] + "</extra>",
+                line=dict(
+                    color=d.get("color", theme["accent"]),
+                    width=2.6,
+                    dash=d.get("dash", "solid"),
+                ),
+                hovertemplate="%{theta}: <b>%{customdata}</b><extra>" + d["name"] + "</extra>",
             )
         )
 
@@ -330,7 +883,10 @@ def make_driver_radar_chart(drivers_stats: list[dict], theme: dict) -> go.Figure
             radialaxis=dict(
                 visible=True,
                 range=[0, 100],
-                showticklabels=False,
+                tickvals=[25, 50, 75, 100],
+                ticktext=["25", "50", "75", "100"],
+                showticklabels=True,
+                tickfont=dict(color=theme["muted"], size=10),
                 gridcolor=theme["border"],
                 linecolor=theme["border"],
             ),
@@ -344,15 +900,16 @@ def make_driver_radar_chart(drivers_stats: list[dict], theme: dict) -> go.Figure
         legend=dict(
             orientation="h",
             yanchor="bottom",
-            y=-0.18,
+            y=-0.16,
             xanchor="center",
             x=0.5,
-            font=dict(color=theme["text"]),
+            font=dict(color=theme["text"], size=12),
         ),
-        height=420,
-        margin=dict(l=40, r=40, t=30, b=50),
+        height=440,
+        margin=dict(l=60, r=60, t=35, b=68),
         paper_bgcolor=theme["bg"],
         plot_bgcolor=theme["bg"],
+        font=dict(color=theme["text"], family="Inter, -apple-system, BlinkMacSystemFont, sans-serif"),
     )
     return fig
 
@@ -436,13 +993,15 @@ def build_speed_delta_plotly(traces: list[dict], theme: dict) -> go.Figure:
     fig.update_layout(
         title=dict(
             text=f"⚡ Speed Delta: {t1['label']} vs {t2['label']} (km/h)",
+            x=0.01,
+            xanchor="left",
             font=dict(color=theme["text"], size=16),
         ),
-        height=260,
-        margin=dict(l=20, r=20, t=45, b=20),
+        height=280,
+        margin=dict(l=52, r=20, t=72, b=36),
         paper_bgcolor=theme["bg"],
-        plot_bgcolor=theme["bg"],
-        font=dict(color=theme["text"]),
+        plot_bgcolor=theme["card_bg"],
+        font=dict(color=theme["text"], family="Inter, -apple-system, BlinkMacSystemFont, sans-serif"),
         xaxis=dict(
             title=dict(text="Lap Progress (%)", font=dict(color=theme["text"])),
             tickfont=dict(color=theme["text"]),
@@ -457,8 +1016,8 @@ def build_speed_delta_plotly(traces: list[dict], theme: dict) -> go.Figure:
             orientation="h",
             yanchor="bottom",
             y=1.02,
-            xanchor="right",
-            x=1,
+            xanchor="left",
+            x=0,
             font=dict(color=theme["text"]),
         ),
     )
@@ -573,22 +1132,147 @@ def build_track_dominance_plotly(trace_xy: list[dict], traces: list[dict], theme
     fig.update_layout(
         title=dict(
             text=f"🗺️ Track Dominance: {t1['label']} {lap1_lbl} vs {t2['label']} {lap2_lbl}",
+            x=0.01,
+            xanchor="left",
             font=dict(color=theme["text"], size=16),
         ),
-        height=440,
-        margin=dict(l=15, r=15, t=50, b=15),
+        height=450,
+        margin=dict(l=15, r=15, t=78, b=15),
         paper_bgcolor=theme["bg"],
         plot_bgcolor=theme["bg"],
-        font=dict(color=theme["text"]),
+        font=dict(color=theme["text"], family="Inter, -apple-system, BlinkMacSystemFont, sans-serif"),
         legend=dict(
             orientation="h",
             yanchor="bottom",
             y=1.01,
-            xanchor="right",
-            x=1,
+            xanchor="left",
+            x=0,
             font=dict(color=theme["text"]),
         ),
     )
+    return fig
+
+
+def build_feature_importance_plotly(importances: dict[str, float], theme: dict) -> go.Figure:
+    """Horizontal bar chart of XGBoost Ranker normalized feature importances (%)."""
+    if not importances:
+        return go.Figure()
+
+    items = sorted(importances.items(), key=lambda kv: kv[1])
+    labels = [k for k, _ in items]
+    values = [v for _, v in items]
+    max_val = max(values) if values else 10.0
+
+    # Highlight the strongest feature in theme accent, others in subtle tinted accent
+    n = len(values)
+    bar_colors = []
+    for i in range(n):
+        ratio = (i + 1) / max(n, 1)
+        if i == n - 1:
+            bar_colors.append(theme["accent"])
+        else:
+            alpha = round(0.32 + 0.48 * ratio, 2)
+            if theme["accent"].upper() == "#00D2BE":
+                bar_colors.append(f"rgba(0, 210, 190, {alpha})")
+            else:
+                bar_colors.append(f"rgba(225, 6, 0, {alpha})")
+
+    fig = go.Figure(
+        go.Bar(
+            x=values,
+            y=labels,
+            orientation="h",
+            marker=dict(color=bar_colors, line=dict(color=theme["bg"], width=0.5)),
+            text=[f" {v:.1f}%" for v in values],
+            textposition="outside",
+            cliponaxis=False,
+            textfont=dict(color=theme["text"], size=12),
+            hovertemplate="<b>%{y}</b><br>Importance: <b>%{x:.1f}%</b><extra></extra>",
+        )
+    )
+    _apply_plotly_theme(fig, theme, "XGBoost Feature Importance (%)")
+    fig.update_layout(
+        xaxis_title="Relative Importance (%)",
+        yaxis_title="",
+        xaxis=dict(range=[0, max(max_val * 1.24, 15)]),
+        height=350,
+        margin=dict(l=185, r=42, t=64, b=42),
+        showlegend=False,
+    )
+    return fig
+
+
+def build_backtest_scatter_plotly(rows: list[dict], race_title: str, theme: dict) -> go.Figure:
+    """Predicted vs Actual finishing position scatter plot with a y=x perfect-fit line."""
+    if not rows:
+        return go.Figure()
+
+    max_p = max(
+        max((r.get("predicted_position", 20) for r in rows), default=20),
+        max((r.get("finishing_position", 20) for r in rows), default=20),
+    )
+
+    fig = go.Figure()
+    # Perfect prediction reference line (y = x)
+    fig.add_trace(
+        go.Scatter(
+            x=[1, max_p],
+            y=[1, max_p],
+            mode="lines",
+            name="Perfect Prediction (y = x)",
+            line=dict(color=theme["muted"], width=1.6, dash="dash"),
+            hoverinfo="skip",
+        )
+    )
+
+    colors = [
+        r.get("team_color") or TEAM_COLORS.get(r.get("team_name", ""), theme["accent"])
+        for r in rows
+    ]
+    custom = [
+        [
+            r.get("driver_name", r.get("driver_code", "")),
+            r.get("team_name", ""),
+            r.get("grid_position", "-"),
+            int(r.get("predicted_position", 0)) - int(r.get("finishing_position", 0)),
+        ]
+        for r in rows
+    ]
+
+    fig.add_trace(
+        go.Scatter(
+            x=[r["predicted_position"] for r in rows],
+            y=[r["finishing_position"] for r in rows],
+            mode="markers+text",
+            name="Drivers",
+            text=[r["driver_code"] for r in rows],
+            textposition="top center",
+            textfont=dict(color=theme["text"], size=10),
+            marker=dict(
+                size=11,
+                color=colors,
+                line=dict(color=theme["bg"], width=1.5),
+            ),
+            customdata=custom,
+            hovertemplate=(
+                "<b>%{customdata[0]}</b> (%{customdata[1]})<br>"
+                "Grid: P%{customdata[2]}<br>"
+                "Predicted: <b>P%{x}</b> · Actual: <b>P%{y}</b><extra></extra>"
+            ),
+        )
+    )
+
+    _apply_plotly_theme(fig, theme, f"Predicted vs. Actual Finishing Order — {race_title}")
+    fig.update_layout(
+        xaxis_title="Predicted Position",
+        yaxis_title="Actual Finishing Position",
+        height=440,
+        margin=dict(l=54, r=24, t=78, b=46),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        meta={"skipAnim": True},
+    )
+    fig.update_xaxes(range=[0.2, max_p + 1.0], dtick=2, autorange=False)
+    fig.update_yaxes(range=[0.2, max_p + 2.2], dtick=2, autorange=False)
     return fig
 
 def build_track_replay_plotly(
@@ -999,9 +1683,9 @@ def build_track_replay_html(
   .wrap {{
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 6px 4px;
-    height: 675px;
+    gap: 8px;
+    padding: 4px;
+    height: 575px;
   }}
   .hud-grid {{
     display: flex;
@@ -1049,7 +1733,7 @@ def build_track_replay_html(
     font-size: 13px;
   }}
   .gear-badge {{
-    background: rgba(255,255,255,0.08);
+    background: {theme["row_alt"]};
     border: 1px solid {theme["border"]};
     padding: 2px 7px;
     border-radius: 6px;
@@ -1061,8 +1745,8 @@ def build_track_replay_html(
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 0.5px;
-    background: rgba(255,255,255,0.08);
-    color: #888;
+    background: {theme["row_alt"]};
+    color: {theme["muted"]};
     border: 1px solid {theme["border"]};
     transition: background 0.12s, color 0.12s, box-shadow 0.12s;
   }}
@@ -1153,8 +1837,9 @@ def build_track_replay_html(
     min-width: 82px;
   }}
   .btn.secondary {{
-    background: rgba(255,255,255,0.1);
+    background: {theme["row_alt"]};
     color: {theme["text"]};
+    border: 1px solid {theme["border"]};
     min-width: auto;
   }}
   .btn:hover {{ opacity: 0.9; }}
@@ -1313,13 +1998,14 @@ function renderStaticTrack() {{
     }}
   }}
 
-  // Start / Finish işareti
+  // Start / Finish işareti (araç etiketiyle çakışmaması için yana/aşağı hizalı)
   const [sfx, sfy] = toScreen(p1.x[0], p1.y[0]);
   offCtx.fillStyle = CFG.theme.text;
-  offCtx.fillRect(sfx - 5, sfy - 5, 10, 10);
-  offCtx.font = "bold 11px monospace";
-  offCtx.textAlign = "center";
-  offCtx.fillText("S/F", sfx, sfy - 10);
+  offCtx.fillRect(sfx - 4, sfy - 4, 8, 8);
+  offCtx.font = "bold 10px monospace";
+  offCtx.textAlign = "left";
+  offCtx.fillStyle = CFG.theme.text;
+  offCtx.fillText("S/F", sfx + 10, sfy + 4);
 }}
 
 function interp(arr, frac) {{
@@ -1475,7 +2161,7 @@ def build_animated_plotly_html(
 
     # Plotly'nin bdata (binary) kodlamasını düz JSON dizilerine çevir
     for i, tr in enumerate(fig.data):
-        for attr in ("x", "y", "r"):
+        for attr in ("x", "y", "r", "text", "customdata"):
             val = getattr(tr, attr, None)
             if val is not None:
                 fig_dict["data"][i][attr] = to_plain(val)
@@ -1530,10 +2216,11 @@ Object.keys(layout).forEach(k => {{
   }}
 }});
 
-// Pist haritaları ve Tire Strategy (yatay bar) için animasyonu kapat
+// Pist haritaları, Tire Strategy (yatay bar) ve meta.skipAnim için animasyonu kapat
 const isMapChart = Boolean(layout.yaxis && layout.yaxis.scaleanchor);
 const isTireStrategy = targetData.some(tr => tr.type === "bar" && tr.orientation === "h");
-const skipAnim = isMapChart || isTireStrategy;
+const isExplicitSkip = Boolean(layout.meta && layout.meta.skipAnim);
+const skipAnim = isMapChart || isTireStrategy || isExplicitSkip;
 
 if (!isTireStrategy) {{
   layout.barcornerradius = 15;
@@ -1562,21 +2249,22 @@ if (!skipAnim) {{
 
   if (maxY > -Infinity) {{
     layout.yaxis = layout.yaxis || {{}};
+    const span = Math.max(maxY - minY, 1);
+    const shouldZoomY = !hasBar && minY > 0 && (isSpeedTrace || minY > maxY * 0.25);
     if (isReversedY) {{
       baseVal = Math.max(maxY + 1, 20);
       layout.yaxis.autorange = false;
       layout.yaxis.range = [baseVal, 0.5];
-    }} else if (isSpeedTrace && minY >= 0) {{
+    }} else if (shouldZoomY) {{
       baseVal = (minY + maxY) / 2;
       if (!layout.yaxis.range) {{
-        const pad = Math.max((maxY - minY) * 0.1, 15);
+        const pad = Math.max(span * 0.14, isSpeedTrace ? 15 : 0.6);
         layout.yaxis.autorange = false;
         layout.yaxis.range = [Math.max(0, minY - pad), maxY + pad];
       }}
     }} else if (!layout.yaxis.range) {{
       baseVal = 0;
-      const span = Math.max(maxY - minY, 10);
-      const pad = span * 0.12;
+      const pad = Math.max(span, 10) * 0.12;
       const lo = minY < 0 ? minY - pad : 0;
       const hi = maxY > 0 ? maxY + pad : 0;
       layout.yaxis.autorange = false;
@@ -1622,6 +2310,7 @@ function makeFrameData(e) {{
 
 const el = document.getElementById("chart");
 let rafId = null;
+let plotInitialized = false;
 let plotReady = false;
 let hasPlayed = false;
 
@@ -1671,41 +2360,58 @@ function resetAnimation() {{
   if (plotReady && !skipAnim) applyProgress(0);
 }}
 
-function checkVisibility() {{
-  if (!plotReady) return;
-  // Önce iframe içi genişlikten sekme gizli mi kontrol et (Safari'de kesin çalışır)
-  if (el.clientWidth === 0) {{
-    resetAnimation();
-    return;
-  }}
+function isFrameInViewport() {{
   try {{
     const fe = window.frameElement;
     if (fe && window.parent) {{
       const r = fe.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) {{
-        resetAnimation();
-        return;
-      }}
+      if (r.width === 0 || r.height === 0) return false;
       const vh = window.parent.innerHeight || 800;
-      const inView = r.bottom > 50 && r.top < vh - 50;
-      if (inView && !hasPlayed) {{
-        Plotly.Plots.resize(el);
-        playAnimation();
-      }}
-      return;
+      return r.bottom > 50 && r.top < vh - 50;
     }}
   }} catch (e) {{}}
-  if (!hasPlayed) {{
+  return true;
+}}
+
+function initPlotIfVisible() {{
+  if (plotInitialized || el.clientWidth < 50) return;
+  plotInitialized = true;
+  Plotly.newPlot(el, makeFrameData(skipAnim ? 1 : 0), layout, {{
+    responsive: true,
+    displayModeBar: "hover",
+    displaylogo: false,
+    modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"]
+  }}).then(() => {{
+    plotReady = true;
+    if (isFrameInViewport()) {{
+      playAnimation();
+    }}
+  }});
+}}
+
+function checkVisibility() {{
+  // Önce iframe içi genişlikten sekme gizli mi kontrol et (gizli sekmede Plotly.newPlot çalıştırma!)
+  if (el.clientWidth < 50) {{
+    if (plotReady) resetAnimation();
+    return;
+  }}
+  if (!plotInitialized) {{
+    initPlotIfVisible();
+    return;
+  }}
+  if (!plotReady) return;
+  if (isFrameInViewport() && !hasPlayed) {{
     Plotly.Plots.resize(el);
     playAnimation();
   }}
 }}
 
-Plotly.newPlot(el, makeFrameData(skipAnim ? 1 : 0), layout, {{responsive: true, displayModeBar: true}}).then(() => {{
-  plotReady = true;
-  checkVisibility();
-  setInterval(checkVisibility, 200);
+window.addEventListener("resize", () => {{
+  if (plotReady && el.clientWidth >= 50) Plotly.Plots.resize(el);
 }});
+
+checkVisibility();
+setInterval(checkVisibility, 200);
 </script>
 </body>
 </html>
@@ -1817,7 +2523,7 @@ def build_track_replay_3d_html(
     flex-direction: column;
     gap: 8px;
     padding: 4px;
-    height: 680px;
+    height: 575px;
   }}
   .hud-grid {{
     display: flex;
@@ -1854,13 +2560,13 @@ def build_track_replay_3d_html(
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
   }}
   .gear-badge {{
-    background: rgba(255,255,255,0.08);
+    background: {theme["row_alt"]};
     border: 1px solid {theme["border"]};
     padding: 2px 7px; border-radius: 6px; font-weight: 700;
   }}
   .drs-badge {{
     padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 800;
-    background: rgba(255,255,255,0.08); color: #888; border: 1px solid {theme["border"]};
+    background: {theme["row_alt"]}; color: {theme["muted"]}; border: 1px solid {theme["border"]};
   }}
   .drs-badge.on {{
     background: #00d26a; color: #061b0e; border-color: #00ff84;
@@ -1940,7 +2646,7 @@ def build_track_replay_3d_html(
     background: {theme["accent"]}; color: #fff; border: none; border-radius: 7px;
     padding: 6px 14px; font-size: 13px; font-weight: 700; cursor: pointer; min-width: 82px;
   }}
-  .btn.secondary {{ background: rgba(255,255,255,0.1); color: {theme["text"]}; min-width: auto; }}
+  .btn.secondary {{ background: {theme["row_alt"]}; color: {theme["text"]}; border: 1px solid {theme["border"]}; min-width: auto; }}
   .time-lbl {{
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 13px; font-weight: 700; min-width: 112px;
