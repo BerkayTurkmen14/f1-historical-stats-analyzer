@@ -513,6 +513,49 @@ def build_h2h_tape_html(
     border-radius: 999px;
     will-change: width;
   }}
+  @media (max-width: 520px) {{
+    .h2h-wrap {{
+      padding: 14px 12px 16px 12px;
+    }}
+    .h2h-header {{
+      gap: 6px;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+    }}
+    .h2h-drv {{
+      flex-direction: column;
+      text-align: center;
+      gap: 5px;
+      min-width: 0;
+    }}
+    .h2h-drv.right {{
+      flex-direction: column-reverse;
+      text-align: center;
+    }}
+    .h2h-avatar, .h2h-avatar-fb {{
+      width: 44px;
+      height: 44px;
+      font-size: 1rem;
+    }}
+    .h2h-name {{
+      font-size: 0.86rem;
+      line-height: 1.15;
+    }}
+    .h2h-sub {{
+      font-size: 0.66rem;
+    }}
+    .h2h-vs {{
+      font-size: 0.76rem;
+      padding: 3px 8px;
+    }}
+    .h2h-row-top {{
+      font-size: 0.8rem;
+    }}
+    .h2h-metric-lbl {{
+      font-size: 0.66rem;
+      padding: 0 6px;
+    }}
+  }}
 </style>
 </head>
 <body>
@@ -781,6 +824,35 @@ def build_season_duel_html(
     display: inline-flex;
     align-items: center;
     cursor: help;
+  }}
+  @media (max-width: 520px) {{
+    .duel-card {{
+      padding: 12px 12px 14px 12px;
+    }}
+    .duel-hdr {{
+      grid-template-columns: 1fr 1fr;
+      row-gap: 7px;
+      padding-bottom: 9px;
+      margin-bottom: 10px;
+    }}
+    .duel-sub {{
+      grid-column: 1 / -1;
+      justify-self: center;
+      order: 3;
+      font-size: 0.64rem;
+      padding: 2px 10px;
+      letter-spacing: 0.4px;
+    }}
+    .duel-tag {{
+      font-size: 0.9rem;
+    }}
+    .duel-top {{
+      font-size: 0.78rem;
+    }}
+    .lbl {{
+      font-size: 0.66rem;
+      padding: 0 6px;
+    }}
   }}
   .tip-dot {{
     width: 14px;
@@ -2246,6 +2318,14 @@ def build_track_replay_html(
     accent-color: {theme["accent"]};
     cursor: pointer;
   }}
+  @media (max-width: 520px) {{
+    .hud-grid {{ gap: 6px; }}
+    .driver-card {{ flex: 1 1 100%; max-width: 100%; padding: 6px 10px; }}
+    .controls {{ flex-wrap: wrap; gap: 6px; padding: 7px 10px; }}
+    input[type="range"] {{ flex: 1 0 100%; order: -1; width: 100%; }}
+    .btn {{ padding: 5px 10px; font-size: 12px; min-width: 72px; }}
+    .time-lbl {{ font-size: 12px; min-width: auto; margin-left: auto; }}
+  }}
 </style>
 </head>
 <body>
@@ -2602,16 +2682,32 @@ layout.plot_bgcolor = layout.plot_bgcolor || {json.dumps(bg_color)};
 layout.font = Object.assign({{}}, layout.font || {{}}, {{ color: textColor }});
 
 // Eksen başlık çakışmalarını ve Light/Dark tema renklerini düzelt
+const isMobileChart = (window.innerWidth || 800) < 500;
+if (isMobileChart) {{
+  if (layout.title) {{
+    if (typeof layout.title === "string") layout.title = {{ text: layout.title }};
+    layout.title.font = Object.assign({{}}, layout.title.font || {{}}, {{ size: 12.5 }});
+  }}
+  const isRadarChart = targetData.some(tr => tr.type === "scatterpolar");
+  if (isRadarChart) {{
+    layout.margin = Object.assign({{}}, layout.margin || {{}}, {{ l: 74, r: 74, t: 56, b: 44 }});
+    layout.polar = layout.polar || {{}};
+    layout.polar.angularaxis = layout.polar.angularaxis || {{}};
+    layout.polar.angularaxis.tickfont = Object.assign({{}}, layout.polar.angularaxis.tickfont || {{}}, {{ size: 9, color: textColor }});
+  }} else {{
+    layout.margin = Object.assign({{}}, layout.margin || {{}}, {{ l: Math.min((layout.margin && layout.margin.l) || 46, 44), r: 12 }});
+  }}
+}}
 Object.keys(layout).forEach(k => {{
   if (k.startsWith("xaxis") || k.startsWith("yaxis")) {{
     const ax = layout[k];
     if (!ax) return;
     ax.automargin = true;
-    ax.tickfont = Object.assign({{}}, ax.tickfont || {{}}, {{ color: textColor }});
+    ax.tickfont = Object.assign({{}}, ax.tickfont || {{}}, {{ color: textColor, size: isMobileChart ? 10 : (ax.tickfont && ax.tickfont.size) }});
     if (ax.title) {{
       if (typeof ax.title === "string") ax.title = {{ text: ax.title }};
-      ax.title.standoff = 14;
-      ax.title.font = Object.assign({{}}, ax.title.font || {{}}, {{ color: textColor }});
+      ax.title.standoff = isMobileChart ? 8 : 14;
+      ax.title.font = Object.assign({{}}, ax.title.font || {{}}, {{ color: textColor, size: isMobileChart ? 11 : (ax.title.font && ax.title.font.size) }});
     }}
   }}
 }});
@@ -3052,6 +3148,16 @@ def build_track_replay_3d_html(
     font-size: 13px; font-weight: 700; min-width: 112px;
   }}
   input[type="range"] {{ flex: 1; accent-color: {theme["accent"]}; cursor: pointer; }}
+  @media (max-width: 520px) {{
+    .hud-grid {{ gap: 6px; }}
+    .driver-card {{ flex: 1 1 100%; max-width: 100%; padding: 6px 10px; }}
+    .controls {{ flex-wrap: wrap; gap: 6px; padding: 7px 10px; }}
+    input[type="range"] {{ flex: 1 0 100%; order: -1; width: 100%; }}
+    .btn {{ padding: 5px 10px; font-size: 12px; min-width: 72px; }}
+    .time-lbl {{ font-size: 12px; min-width: auto; margin-left: auto; }}
+    .cam-btn {{ padding: 4px 8px; font-size: 10px; }}
+    .hint {{ display: none; }}
+  }}
 </style>
 </head>
 <body>
@@ -3496,7 +3602,7 @@ def build_ambient_cursor_html(
 
   pWin.__f1AmbientCfg = CFG;
 
-  const ENGINE_VER = 4;
+  const ENGINE_VER = 5;
   if (pWin.__f1AmbientEngineVer !== ENGINE_VER) {{
     const oldScript = pDoc.getElementById("f1-ambient-engine-script");
     if (oldScript) oldScript.remove();
@@ -3511,7 +3617,7 @@ def build_ambient_cursor_html(
       if (window.__f1AmbientRafId) {{
         window.cancelAnimationFrame(window.__f1AmbientRafId);
       }}
-      window.__f1AmbientEngineVer = 4;
+      window.__f1AmbientEngineVer = 5;
 
       const ORB_ID = "f1-ambient-spotlight-orb";
       const CANVAS_ID = "f1-ambient-canvas";
@@ -3609,7 +3715,7 @@ def build_ambient_cursor_html(
       const netParticles = [];
       function initNet() {{
         netParticles.length = 0;
-        const count = 66;
+        const count = vw < 640 ? 36 : 66;
         for (let i = 0; i < count; i++) {{
           netParticles.push({{
             x: Math.random() * vw,
@@ -3626,7 +3732,7 @@ def build_ambient_cursor_html(
       const aeroParticles = [];
       function initAero() {{
         aeroParticles.length = 0;
-        const count = 115;
+        const count = vw < 640 ? 64 : 115;
         for (let i = 0; i < count; i++) {{
           const laneY = ((i + 0.5) / count) * vh + (Math.random() - 0.5) * 18;
           const baseSpeed = 1.05 + Math.random() * 1.15;
@@ -3690,11 +3796,22 @@ def build_ambient_cursor_html(
         }}
       }}
 
+      function onTouch(e) {{
+        if (!e.touches || !e.touches.length) return;
+        const t = e.touches[0];
+        mouseInside = true;
+        lastMouseTs = performance.now();
+        tgtX = t.clientX;
+        tgtY = t.clientY;
+      }}
+
       if (!window.__f1AmbientListenersV2) {{
         window.__f1AmbientListenersV2 = true;
         window.addEventListener("resize", handleResize, {{ passive: true }});
         window.addEventListener("mousemove", onMove, {{ capture: true, passive: true }});
         window.addEventListener("pointermove", onMove, {{ capture: true, passive: true }});
+        window.addEventListener("touchstart", onTouch, {{ capture: true, passive: true }});
+        window.addEventListener("touchmove", onTouch, {{ capture: true, passive: true }});
         window.addEventListener("mousedown", onClick, {{ capture: true, passive: true }});
         document.addEventListener("mouseleave", function() {{ mouseInside = false; }}, {{ passive: true }});
         window.addEventListener("blur", function() {{ mouseInside = false; }}, {{ passive: true }});
@@ -3704,7 +3821,7 @@ def build_ambient_cursor_html(
       }}
 
       function drawDotMatrix(ctx, accent, isDark, ts) {{
-        const spacing = 17;
+        const spacing = vw < 640 ? 22 : 17;
         const radius = 190;
         const baseR = 0.9;
         const baseRgb = isDark ? "226,232,240" : "15,23,42";

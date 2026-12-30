@@ -18,7 +18,7 @@ st.set_page_config(
     page_title="F1 Historical Stats Analyzer",
     page_icon=":material/speed:",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 CURRENT_YEAR = date.today().year
@@ -1362,15 +1362,56 @@ st.markdown(
     }}
 
     @media (max-width: 768px) {{
+        .block-container {{
+            padding-top: 3.35rem !important;
+            padding-left: 0.85rem !important;
+            padding-right: 0.85rem !important;
+            padding-bottom: 1.5rem !important;
+        }}
         .hero {{
             flex-direction: column;
             align-items: flex-start;
-            gap: 12px;
-            padding: 16px 18px;
+            gap: 10px;
+            padding: 14px 16px;
+            margin-bottom: 14px;
         }}
-        .hero-title {{ font-size: 1.4rem; }}
-        .career-hero {{ flex-direction: column; text-align: center; }}
-        .f1-table th, .f1-table td {{ padding: 8px 10px; font-size: 0.84rem; }}
+        .hero-title {{ font-size: 1.35rem; }}
+        .hero-sub {{ font-size: 0.78rem; line-height: 1.35; }}
+        .hero-badge {{ font-size: 0.68rem; padding: 4px 11px; }}
+
+        /* Wrap all 7 tabs cleanly into neat rows on mobile with zero overlapping arrows */
+        [data-testid="stTabs"] [role="tablist"],
+        [data-testid="stTabs"] [data-baseweb="tab-list"] {{
+            flex-wrap: wrap !important;
+            gap: 6px !important;
+            overflow: visible !important;
+            padding-bottom: 8px !important;
+        }}
+        [data-testid="stTabs"] [role="tab"],
+        [data-testid="stTab"],
+        [data-testid="stTabs"] button[data-baseweb="tab"] {{
+            padding: 5px 9px !important;
+            font-size: 0.78rem !important;
+            min-height: 31px !important;
+        }}
+        [data-testid="stTabsScrollLeft"],
+        [data-testid="stTabsScrollRight"] {{
+            display: none !important;
+        }}
+
+        .career-hero {{ flex-direction: column; text-align: center; padding: 16px; }}
+        .table-wrap {{ overflow-x: auto; -webkit-overflow-scrolling: touch; }}
+        .f1-table th, .f1-table td {{
+            white-space: nowrap !important;
+            padding: 7px 9px !important;
+            font-size: 0.8rem !important;
+        }}
+        .mystery-card {{ padding: 14px 14px; }}
+        .mystery-top {{ flex-wrap: wrap; gap: 8px; }}
+        .mystery-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }}
+        .mystery-stat {{ padding: 8px 8px; }}
+        .mystery-stat-val {{ font-size: 0.82rem; }}
+        .mystery-reveal {{ flex-direction: column; text-align: center; padding: 14px; }}
     }}
     </style>
     <div class="hero">
@@ -1598,7 +1639,7 @@ with tab_compare:
                                     duel_rows, theme,
                                     subtitle=f"{season} Season Duel · {duel['shared_races']} Shared Races",
                                 ),
-                                height=242,
+                                height=264,
                             )
 
                     st.write("")
@@ -2126,7 +2167,7 @@ with tab_career:
                             }
                             _render_html(
                                 charts.build_h2h_tape_html(d1_card, d2_card, tape_rows, theme),
-                                height=468,
+                                height=495,
                             )
                             st.caption("Note: F1 championship points scales evolved across eras (e.g., 9–10 pts/win pre-2010 vs. 25 pts + Sprints today).")
 
@@ -2947,44 +2988,61 @@ with tab_arcade:
                 "Click **START**, wait for all 5 red lights to go out, then click anywhere on the box (or press **Space**) as fast as you can!"
             )
             lights_html = f"""
-            <div id="game-box" style="
-                margin: 4px;
-                background:{theme['card_bg']}; border:1px solid {theme['border']};
-                border-radius:16px; padding:28px 20px 24px 20px; text-align:center;
-                font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
-                user-select:none; cursor:pointer; color:{theme['text']};
-                box-shadow:{theme['shadow']};">
-                <div style="display:inline-flex; gap:14px; padding:14px 20px; border-radius:14px;
-                            background:#14151A; border:1px solid #2A2C35; margin-bottom:24px;">
-                    <div class="pod" style="display:flex;flex-direction:column;gap:8px;padding:6px;background:#0C0D10;border-radius:10px;">
-                        <div style="width:32px;height:32px;border-radius:50%;background:#1D1F27;"></div>
-                        <div class="light" style="width:32px;height:32px;border-radius:50%;background:#26262e;border:2px solid #111;transition:background 0.04s;"></div>
-                    </div>
-                    <div class="pod" style="display:flex;flex-direction:column;gap:8px;padding:6px;background:#0C0D10;border-radius:10px;">
-                        <div style="width:32px;height:32px;border-radius:50%;background:#1D1F27;"></div>
-                        <div class="light" style="width:32px;height:32px;border-radius:50%;background:#26262e;border:2px solid #111;transition:background 0.04s;"></div>
-                    </div>
-                    <div class="pod" style="display:flex;flex-direction:column;gap:8px;padding:6px;background:#0C0D10;border-radius:10px;">
-                        <div style="width:32px;height:32px;border-radius:50%;background:#1D1F27;"></div>
-                        <div class="light" style="width:32px;height:32px;border-radius:50%;background:#26262e;border:2px solid #111;transition:background 0.04s;"></div>
-                    </div>
-                    <div class="pod" style="display:flex;flex-direction:column;gap:8px;padding:6px;background:#0C0D10;border-radius:10px;">
-                        <div style="width:32px;height:32px;border-radius:50%;background:#1D1F27;"></div>
-                        <div class="light" style="width:32px;height:32px;border-radius:50%;background:#26262e;border:2px solid #111;transition:background 0.04s;"></div>
-                    </div>
-                    <div class="pod" style="display:flex;flex-direction:column;gap:8px;padding:6px;background:#0C0D10;border-radius:10px;">
-                        <div style="width:32px;height:32px;border-radius:50%;background:#1D1F27;"></div>
-                        <div class="light" style="width:32px;height:32px;border-radius:50%;background:#26262e;border:2px solid #111;transition:background 0.04s;"></div>
-                    </div>
+            <style>
+                * {{ box-sizing: border-box; }}
+                body {{ margin: 0; padding: 0; background: transparent; overflow: hidden; }}
+                #game-box {{
+                    margin: 4px;
+                    background: {theme['card_bg']}; border: 1px solid {theme['border']};
+                    border-radius: 16px; padding: 26px 18px 22px 18px; text-align: center;
+                    font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+                    user-select: none; cursor: pointer; color: {theme['text']};
+                    box-shadow: {theme['shadow']};
+                }}
+                .gantry {{
+                    display: inline-flex; gap: 14px; padding: 14px 20px; border-radius: 14px;
+                    background: #14151A; border: 1px solid #2A2C35; margin-bottom: 22px;
+                    max-width: 100%;
+                }}
+                .pod {{
+                    display: flex; flex-direction: column; gap: 8px; padding: 6px;
+                    background: #0C0D10; border-radius: 10px;
+                }}
+                .bulb-top {{ width: 32px; height: 32px; border-radius: 50%; background: #1D1F27; }}
+                .light {{
+                    width: 32px; height: 32px; border-radius: 50%;
+                    background: #26262e; border: 2px solid #111; transition: background 0.04s;
+                }}
+                #status-text {{ font-size: 1.4rem; font-weight: 800; margin-bottom: 6px; }}
+                #sub-text {{ font-size: 0.9rem; color: {theme['muted']}; margin-bottom: 18px; }}
+                #start-btn {{
+                    background: {theme['accent']}; color: white; border: none; border-radius: 10px;
+                    padding: 10px 28px; font-size: 0.95rem; font-weight: 700; cursor: pointer; letter-spacing: 0.4px;
+                }}
+                #best-text {{ margin-top: 14px; font-size: 0.86rem; font-family: monospace; color: {theme['muted']}; }}
+                @media (max-width: 500px) {{
+                    #game-box {{ padding: 18px 12px 16px 12px; }}
+                    .gantry {{ gap: 8px; padding: 10px 12px; margin-bottom: 16px; }}
+                    .pod {{ gap: 6px; padding: 5px; border-radius: 8px; }}
+                    .bulb-top, .light {{ width: 22px; height: 22px; }}
+                    #status-text {{ font-size: 1.12rem; }}
+                    #sub-text {{ font-size: 0.78rem; margin-bottom: 14px; }}
+                    #start-btn {{ padding: 9px 24px; font-size: 0.9rem; }}
+                    #best-text {{ margin-top: 10px; font-size: 0.8rem; }}
+                }}
+            </style>
+            <div id="game-box">
+                <div class="gantry">
+                    <div class="pod"><div class="bulb-top"></div><div class="light"></div></div>
+                    <div class="pod"><div class="bulb-top"></div><div class="light"></div></div>
+                    <div class="pod"><div class="bulb-top"></div><div class="light"></div></div>
+                    <div class="pod"><div class="bulb-top"></div><div class="light"></div></div>
+                    <div class="pod"><div class="bulb-top"></div><div class="light"></div></div>
                 </div>
-                <div id="status-text" style="font-size:1.45rem;font-weight:800;margin-bottom:6px;">Click START to begin</div>
-                <div id="sub-text" style="font-size:0.92rem;color:{theme['muted']};margin-bottom:18px;">Average F1 driver reaction: ~0.200s (200 ms)</div>
-                <button id="start-btn" style="
-                    background:{theme['accent']};color:white;border:none;border-radius:10px;
-                    padding:10px 28px;font-size:0.95rem;font-weight:700;cursor:pointer;letter-spacing:0.4px;">
-                    START
-                </button>
-                <div id="best-text" style="margin-top:14px;font-size:0.88rem;font-family:monospace;color:{theme['muted']};">Best: —</div>
+                <div id="status-text">Click START to begin</div>
+                <div id="sub-text">Average F1 driver reaction: ~0.200s (200 ms)</div>
+                <button id="start-btn">START</button>
+                <div id="best-text">Best: —</div>
             </div>
             <script>
                 const lights = document.querySelectorAll('.light');
@@ -3066,7 +3124,7 @@ with tab_arcade:
                 }});
             </script>
             """
-            _render_html(lights_html, height=365)
+            _render_html(lights_html, height=385)
 
         # --- GAME 2: Guess the Circuit (OpenF1 Silhouette Quiz · Multi-Season + Difficulty + Hint) ---
         with game_circuit:
