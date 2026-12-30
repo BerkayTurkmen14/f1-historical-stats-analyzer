@@ -2,6 +2,9 @@
 
 An interactive Formula 1 telemetry, historical analytics, strategy simulation, and machine-learning race prediction platform built with **Python**, **Streamlit**, **Plotly**, **Three.js**, and **XGBoost** — available as both a modern web dashboard and a CLI chart generator.
 
+**Live App:** [f1-stats-analyzer.streamlit.app](https://f1-stats-analyzer.streamlit.app/)
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit%20Cloud-FF1E00?style=flat-square&logo=streamlit&logoColor=white)](https://f1-stats-analyzer.streamlit.app/)
 ![CI](https://github.com/BerkayTurkmen14/f1-historical-stats-analyzer/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Web%20App-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)

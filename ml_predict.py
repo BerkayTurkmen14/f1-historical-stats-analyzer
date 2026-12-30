@@ -23,6 +23,8 @@ import numpy as np
 import pandas as pd
 from xgboost import XGBRanker
 
+import f1_api
+
 CACHE_DIR = "f1_cache"
 
 FEATURES = [
@@ -86,31 +88,50 @@ def _make_ranker() -> XGBRanker:
 
 
 def get_next_race_fastf1(current_date: datetime | None = None) -> dict | None:
-    _init_cache()
     current_date = current_date or datetime.now()
     current_year = current_date.year
-    schedule = fastf1.get_event_schedule(current_year)
-    schedule = schedule[schedule["EventFormat"] != "testing"]
-    upcoming = schedule[schedule["EventDate"] > current_date]
-    if upcoming.empty:
+    try:
+        nr = f1_api.get_next_race(current_year)
+        if nr:
+            loc = nr.get("Circuit", {}).get("Location", {})
+            return {
+                "round": int(nr["round"]),
+                "name": nr["raceName"],
+                "date": nr["date"],
+                "year": current_year,
+                "location": loc.get("locality", ""),
+                "country": loc.get("country", ""),
+            }
+    except Exception:
+        pass
+
+    try:
+        _init_cache()
+        schedule = fastf1.get_event_schedule(current_year)
+        schedule = schedule[schedule["EventFormat"] != "testing"]
+        upcoming = schedule[schedule["EventDate"] > current_date]
+        if upcoming.empty:
+            return None
+        next_race = upcoming.iloc[0]
+        return {
+            "round": int(next_race["RoundNumber"]),
+            "name": next_race["EventName"],
+            "date": next_race["EventDate"].strftime("%Y-%m-%d"),
+            "year": current_year,
+            "location": next_race.get("Location", ""),
+            "country": next_race.get("Country", ""),
+        }
+    except Exception:
         return None
-    next_race = upcoming.iloc[0]
-    return {
-        "round": int(next_race["RoundNumber"]),
-        "name": next_race["EventName"],
-        "date": next_race["EventDate"].strftime("%Y-%m-%d"),
-        "year": current_year,
-        "location": next_race.get("Location", ""),
-        "country": next_race.get("Country", ""),
-    }
 
 
-def _collect_training_data(current_year: int, current_date: datetime) -> tuple[pd.DataFrame, dict]:
+def _build_training_from_raw_races(
+    raw_races: list[dict], current_year: int
+) -> tuple[pd.DataFrame, dict]:
     """
-    Collects ~2 seasons of completed race results and computes strictly
-    point-in-time (pre-race) features for every driver in every race.
+    Converts a chronological list of race dicts into a strictly leak-free
+    point-in-time feature matrix and latest pre-race state dict.
     """
-    training_years = [current_year - 1, current_year]
     train_data = []
     race_id_counter = 0
 
@@ -121,113 +142,85 @@ def _collect_training_data(current_year: int, current_date: datetime) -> tuple[p
     driver_dnf_history: dict[str, list[int]] = {}
     team_history: dict[str, list[float]] = {}
 
-    for year in training_years:
-        try:
-            year_schedule = fastf1.get_event_schedule(year)
-        except Exception:
+    for race in raw_races:
+        year = race["year"]
+        rnd_num = race["round"]
+        event_name = race["event_name"]
+        event_date = race["event_date"]
+        entries = race["entries"]
+
+        race_rows = []
+        team_finishes_this_race: dict[str, list[int]] = {}
+
+        for entry in entries:
+            d_code = entry["driver_code"]
+            if not d_code:
+                continue
+            d_name = entry["driver_name"]
+            team_name = entry["team_name"]
+            team_color = entry["team_color"]
+            grid_pos = entry["grid_position"]
+            finish_pos = entry["finishing_position"]
+            dnf_flag = entry["dnf"]
+
+            past_all = driver_history.get(d_code, [])
+            past_season = driver_season_history.get((year, d_code), [])
+            past_circuit = driver_circuit_history.get((d_code, event_name), [])
+            past_deltas = driver_delta_history.get(d_code, [])
+            past_dnfs = driver_dnf_history.get(d_code, [])
+            past_team = team_history.get(team_name, [])
+
+            recent_avg = float(np.mean(past_all[-3:])) if past_all else 11.0
+            season_avg = (
+                float(np.mean(past_season))
+                if past_season
+                else (float(np.mean(past_all[-5:])) if past_all else 11.0)
+            )
+            team_avg = float(np.mean(past_team[-3:])) if past_team else 11.0
+            circuit_avg = float(np.mean(past_circuit)) if past_circuit else season_avg
+            delta_avg = float(np.mean(past_deltas[-5:])) if past_deltas else 0.0
+            dnf_rate = float(np.mean(past_dnfs[-10:])) if past_dnfs else 0.1
+
+            race_rows.append(
+                {
+                    "race_id": race_id_counter,
+                    "year": year,
+                    "round": rnd_num,
+                    "event_name": event_name,
+                    "event_date": event_date,
+                    "driver_code": d_code,
+                    "driver_name": d_name,
+                    "team_name": team_name,
+                    "team_color": team_color,
+                    "grid_position": grid_pos,
+                    "recent_form_avg": round(recent_avg, 2),
+                    "season_avg_finish": round(season_avg, 2),
+                    "team_form_avg": round(team_avg, 2),
+                    "circuit_avg_finish": round(circuit_avg, 2),
+                    "grid_delta_avg": round(delta_avg, 2),
+                    "dnf_rate": round(dnf_rate, 3),
+                    "finishing_position": finish_pos,
+                    "dnf": dnf_flag,
+                }
+            )
+            team_finishes_this_race.setdefault(team_name, []).append(finish_pos)
+
+        if len(race_rows) < 10:
             continue
-        year_schedule = year_schedule[year_schedule["EventFormat"] != "testing"]
-        for _, event in year_schedule.iterrows():
-            if year == current_year and event["EventDate"] >= current_date:
-                continue
-            event_name = str(event.get("EventName", f"Round {event['RoundNumber']}"))
-            event_date = event["EventDate"].strftime("%Y-%m-%d") if pd.notna(event["EventDate"]) else ""
-            rnd_num = int(event["RoundNumber"])
 
-            try:
-                session = fastf1.get_session(year, rnd_num, "R")
-                session.load(laps=False, telemetry=False, weather=False)
-                results = session.results
-                if results is None or results.empty:
-                    continue
+        train_data.extend(race_rows)
+        for row in race_rows:
+            c = row["driver_code"]
+            fp = row["finishing_position"]
+            driver_history.setdefault(c, []).append(fp)
+            driver_season_history.setdefault((year, c), []).append(fp)
+            driver_circuit_history.setdefault((c, event_name), []).append(fp)
+            driver_delta_history.setdefault(c, []).append(row["grid_position"] - fp)
+            driver_dnf_history.setdefault(c, []).append(row["dnf"])
+        for t_name, t_finishes in team_finishes_this_race.items():
+            team_history.setdefault(t_name, []).append(float(np.mean(t_finishes)))
 
-                race_rows = []
-                team_finishes_this_race: dict[str, list[int]] = {}
-
-                for _, driver in results.iterrows():
-                    d_code = str(driver.get("Abbreviation", "") or "").strip()
-                    if not d_code:
-                        continue
-                    first_n = str(driver.get("FirstName", "") or "").strip()
-                    last_n = str(driver.get("LastName", "") or "").strip()
-                    d_name = f"{first_n} {last_n}".strip() or d_code
-                    team_name = str(driver.get("TeamName", "") or "Unknown").strip()
-                    team_col = str(driver.get("TeamColor", "") or "").strip().lstrip("#")
-
-                    raw_grid = driver.get("GridPosition", 20)
-                    grid_pos = int(raw_grid) if pd.notna(raw_grid) and float(raw_grid) > 0 else 20
-
-                    raw_class = str(driver.get("ClassifiedPosition", "") or "")
-                    try:
-                        finish_pos = int(raw_class)
-                    except ValueError:
-                        raw_pos = driver.get("Position", 20)
-                        finish_pos = int(raw_pos) if pd.notna(raw_pos) and float(raw_pos) > 0 else 20
-
-                    dnf_flag = 1 if _is_dnf(driver.get("Status", ""), raw_class) else 0
-
-                    # Strictly pre-race historical features (NO lookahead)
-                    past_all = driver_history.get(d_code, [])
-                    past_season = driver_season_history.get((year, d_code), [])
-                    past_circuit = driver_circuit_history.get((d_code, event_name), [])
-                    past_deltas = driver_delta_history.get(d_code, [])
-                    past_dnfs = driver_dnf_history.get(d_code, [])
-                    past_team = team_history.get(team_name, [])
-
-                    recent_avg = float(np.mean(past_all[-3:])) if past_all else 11.0
-                    season_avg = (
-                        float(np.mean(past_season))
-                        if past_season
-                        else (float(np.mean(past_all[-5:])) if past_all else 11.0)
-                    )
-                    team_avg = float(np.mean(past_team[-3:])) if past_team else 11.0
-                    circuit_avg = float(np.mean(past_circuit)) if past_circuit else season_avg
-                    delta_avg = float(np.mean(past_deltas[-5:])) if past_deltas else 0.0
-                    dnf_rate = float(np.mean(past_dnfs[-10:])) if past_dnfs else 0.1
-
-                    race_rows.append(
-                        {
-                            "race_id": race_id_counter,
-                            "year": year,
-                            "round": rnd_num,
-                            "event_name": event_name,
-                            "event_date": event_date,
-                            "driver_code": d_code,
-                            "driver_name": d_name,
-                            "team_name": team_name,
-                            "team_color": f"#{team_col}" if team_col else "",
-                            "grid_position": grid_pos,
-                            "recent_form_avg": round(recent_avg, 2),
-                            "season_avg_finish": round(season_avg, 2),
-                            "team_form_avg": round(team_avg, 2),
-                            "circuit_avg_finish": round(circuit_avg, 2),
-                            "grid_delta_avg": round(delta_avg, 2),
-                            "dnf_rate": round(dnf_rate, 3),
-                            "finishing_position": finish_pos,
-                            "dnf": dnf_flag,
-                        }
-                    )
-                    team_finishes_this_race.setdefault(team_name, []).append(finish_pos)
-
-                if len(race_rows) < 10:
-                    continue
-
-                # Append to training set & update historical state AFTER the race
-                train_data.extend(race_rows)
-                for row in race_rows:
-                    c = row["driver_code"]
-                    fp = row["finishing_position"]
-                    driver_history.setdefault(c, []).append(fp)
-                    driver_season_history.setdefault((year, c), []).append(fp)
-                    driver_circuit_history.setdefault((c, event_name), []).append(fp)
-                    driver_delta_history.setdefault(c, []).append(row["grid_position"] - fp)
-                    driver_dnf_history.setdefault(c, []).append(row["dnf"])
-                for t_name, t_finishes in team_finishes_this_race.items():
-                    team_history.setdefault(t_name, []).append(float(np.mean(t_finishes)))
-
-                race_id_counter += 1
-            except Exception:
-                continue
+        race_id_counter += 1
 
     df_train = pd.DataFrame(train_data)
     if df_train.empty:
@@ -257,6 +250,157 @@ def _collect_training_data(current_year: int, current_date: datetime) -> tuple[p
         },
     }
     return df_train, latest_state
+
+
+def _collect_training_data_jolpica(current_year: int, current_date: datetime) -> list[dict]:
+    """
+    Fast, cloud-reliable race results loader via Jolpica-F1 (~1.5s for 2 full seasons).
+    """
+    today_iso = current_date.strftime("%Y-%m-%d")
+    candidate_years = [current_year - 1, current_year]
+    raw_races: list[dict] = []
+
+    def _load_year(yr: int) -> list[dict]:
+        out = []
+        try:
+            races = f1_api.get_season_race_results(yr)
+        except Exception:
+            return out
+        for race in races:
+            r_date = str(race.get("date", "") or "")
+            if yr == current_year and r_date and r_date > today_iso:
+                continue
+            entries = []
+            for res in race.get("Results", []):
+                drv = res.get("Driver", {})
+                d_code = str(drv.get("code") or drv.get("familyName", "")[:3].upper()).strip()
+                if not d_code:
+                    continue
+                d_name = f"{drv.get('givenName', '')} {drv.get('familyName', '')}".strip() or d_code
+                team_name = str(res.get("Constructor", {}).get("name", "Unknown") or "Unknown").strip()
+                raw_grid = str(res.get("grid", "20") or "20")
+                grid_pos = int(raw_grid) if raw_grid.isdigit() and int(raw_grid) > 0 else 20
+                raw_pos = str(res.get("position", "20") or "20")
+                finish_pos = int(raw_pos) if raw_pos.isdigit() and int(raw_pos) > 0 else 20
+                pos_text = str(res.get("positionText", "") or "")
+                status = str(res.get("status", "") or "")
+                dnf_flag = 1 if _is_dnf(status, pos_text) else 0
+                entries.append(
+                    {
+                        "driver_code": d_code,
+                        "driver_name": d_name,
+                        "team_name": team_name,
+                        "team_color": "",
+                        "grid_position": grid_pos,
+                        "finishing_position": finish_pos,
+                        "dnf": dnf_flag,
+                    }
+                )
+            if len(entries) >= 10:
+                out.append(
+                    {
+                        "year": yr,
+                        "round": int(race.get("round", 0) or 0),
+                        "event_name": str(race.get("raceName", f"Round {race.get('round', '')}")),
+                        "event_date": r_date,
+                        "entries": entries,
+                    }
+                )
+        return out
+
+    for yr in candidate_years:
+        raw_races.extend(_load_year(yr))
+
+    # Early in a new season (< 16 races across last 2 years), include prior season too
+    if len(raw_races) < 16:
+        earlier = _load_year(current_year - 2)
+        raw_races = earlier + raw_races
+
+    return raw_races
+
+
+def _collect_training_data(current_year: int, current_date: datetime) -> tuple[pd.DataFrame, dict]:
+    """
+    Collects ~2 seasons of completed race results and computes strictly
+    point-in-time (pre-race) features for every driver in every race.
+    Uses Jolpica-F1 as the fast, cloud-reliable primary source with FastF1 fallback.
+    """
+    jolpica_races = _collect_training_data_jolpica(current_year, current_date)
+    if len(jolpica_races) >= 6:
+        return _build_training_from_raw_races(jolpica_races, current_year)
+
+    # Fallback to FastF1 if Jolpica is temporarily unavailable
+    _init_cache()
+    training_years = [current_year - 1, current_year]
+    fastf1_races: list[dict] = []
+
+    for year in training_years:
+        try:
+            year_schedule = fastf1.get_event_schedule(year)
+        except Exception:
+            continue
+        year_schedule = year_schedule[year_schedule["EventFormat"] != "testing"]
+        for _, event in year_schedule.iterrows():
+            if year == current_year and event["EventDate"] >= current_date:
+                continue
+            event_name = str(event.get("EventName", f"Round {event['RoundNumber']}"))
+            event_date = event["EventDate"].strftime("%Y-%m-%d") if pd.notna(event["EventDate"]) else ""
+            rnd_num = int(event["RoundNumber"])
+
+            try:
+                session = fastf1.get_session(year, rnd_num, "R")
+                session.load(laps=False, telemetry=False, weather=False)
+                results = session.results
+                if results is None or results.empty:
+                    continue
+
+                entries = []
+                for _, driver in results.iterrows():
+                    d_code = str(driver.get("Abbreviation", "") or "").strip()
+                    if not d_code:
+                        continue
+                    first_n = str(driver.get("FirstName", "") or "").strip()
+                    last_n = str(driver.get("LastName", "") or "").strip()
+                    d_name = f"{first_n} {last_n}".strip() or d_code
+                    team_name = str(driver.get("TeamName", "") or "Unknown").strip()
+                    team_col = str(driver.get("TeamColor", "") or "").strip().lstrip("#")
+
+                    raw_grid = driver.get("GridPosition", 20)
+                    grid_pos = int(raw_grid) if pd.notna(raw_grid) and float(raw_grid) > 0 else 20
+
+                    raw_class = str(driver.get("ClassifiedPosition", "") or "")
+                    try:
+                        finish_pos = int(raw_class)
+                    except ValueError:
+                        raw_pos = driver.get("Position", 20)
+                        finish_pos = int(raw_pos) if pd.notna(raw_pos) and float(raw_pos) > 0 else 20
+
+                    dnf_flag = 1 if _is_dnf(driver.get("Status", ""), raw_class) else 0
+                    entries.append(
+                        {
+                            "driver_code": d_code,
+                            "driver_name": d_name,
+                            "team_name": team_name,
+                            "team_color": f"#{team_col}" if team_col else "",
+                            "grid_position": grid_pos,
+                            "finishing_position": finish_pos,
+                            "dnf": dnf_flag,
+                        }
+                    )
+                if len(entries) >= 10:
+                    fastf1_races.append(
+                        {
+                            "year": year,
+                            "round": rnd_num,
+                            "event_name": event_name,
+                            "event_date": event_date,
+                            "entries": entries,
+                        }
+                    )
+            except Exception:
+                continue
+
+    return _build_training_from_raw_races(fastf1_races, current_year)
 
 
 def _evaluate_walk_forward(df_train: pd.DataFrame, eval_races: int = 10) -> dict:
@@ -478,6 +622,21 @@ def predict_next_race_ml(
         pass
 
     if not used_qualifying:
+        try:
+            standings = f1_api.get_driver_standings(current_year) or f1_api.get_driver_standings(current_year - 1)
+            for s in standings:
+                drv = s.get("Driver", {})
+                d_code = str(drv.get("code") or drv.get("familyName", "")[:3].upper()).strip()
+                if not d_code:
+                    continue
+                d_name = f"{drv.get('givenName', '')} {drv.get('familyName', '')}".strip() or d_code
+                team_name = s["Constructors"][0]["name"] if s.get("Constructors") else "Unknown"
+                d_form = driver_state.get(d_code, {"recent_form_avg": 11.0})
+                predict_rows.append(_build_row(d_code, d_name, team_name, d_form["recent_form_avg"]))
+        except Exception:
+            pass
+
+    if not used_qualifying and not predict_rows:
         try:
             last_round = next_round - 1 if next_round > 1 else 1
             last_session = fastf1.get_session(current_year, last_round, "R")
