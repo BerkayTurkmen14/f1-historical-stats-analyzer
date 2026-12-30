@@ -9,7 +9,7 @@ An interactive Formula 1 telemetry, historical analytics, strategy simulation, a
 ![Three.js](https://img.shields.io/badge/Three.js-3D%20Track%20Replay-000000?style=flat-square&logo=threedotjs&logoColor=white)
 ![XGBoost](https://img.shields.io/badge/XGBoost-Learning--to--Rank-189FDD?style=flat-square)
 
-![F1 Historical Stats Analyzer — Carbon Theme](docs/screenshots/compare_drivers_carbon.png)
+![F1 Historical Stats Analyzer — Carbon Theme](docs/screenshots/compare_drivers_carbon.jpg)
 
 ---
 
@@ -19,17 +19,21 @@ An interactive Formula 1 telemetry, historical analytics, strategy simulation, a
 - **Drivers**: Side-by-side driver summary cards with official Formula 1 studio portraits, an animated 60 FPS **Season Head-to-Head Duel** (Qualifying H2H, Race Finish H2H, Avg Grid → Finish delta, Fastest Laps with hover explanations), cumulative points / race position progressions, a 5-axis Performance Radar, and CSV export.
 - **Constructors**: Team battle cards with official F1 constructor emblems, 1–2 finish counts, cumulative points progression, and a season Points Share donut chart.
 
-![Constructors Comparison — Official F1 Emblems](docs/screenshots/compare_constructors_carbon.png)
+![Constructors Comparison — Official F1 Emblems](docs/screenshots/compare_constructors_carbon.jpg)
 
 ### 2. All-Time Career Analytics (`Career`)
 - Browse **Current Grid & Legends** or search the **All-Time Database (1950–Present)** across 880+ Formula 1 drivers.
 - **Driver Profile**: Official F1 studio / Hall of Fame portraits, world championship stars (`★`), season-by-season points or wins & podiums breakdown, and CSV export.
 - **Compare Careers (All-Time H2H)**: Animated 60 FPS Tale of the Tape comparison plus cumulative career trajectories aligned either by **Debut Season #** or **Calendar Year**.
 
+![All-Time Career Head-to-Head — Lewis Hamilton vs. Michael Schumacher](docs/screenshots/career_h2h.jpg)
+
 ### 3. Interactive 2D & 3D Track Replay (`Track Replay`)
 - Real OpenF1 GPS car location & telemetry replay for any 2023+ Grand Prix session.
 - **3D WebGL View** powered by **Three.js** (`Orbit`, `Chase`, and `Top` camera modes) alongside a **2D 60 FPS Canvas View**.
 - Speed heatmap ribbon, Ghost Car comparison, live Speed / Gear / Throttle / Brake / DRS HUD, playback speed control (`1x–8x`), and timeline scrubber.
+
+![3D Track Replay — Spa-Francorchamps with Ghost Car & Telemetry HUD](docs/screenshots/track_replay_3d.jpg)
 
 ### 4. Telemetry, Race Pace & Pit Strategy (`Telemetry & Strategy`)
 - **Lap Telemetry**: 3-channel synchronized telemetry subplot (`Speed`, `Throttle / Brake`, `Gear`), Speed Delta comparison, and sector-by-sector **Track Dominance** map.
@@ -50,6 +54,8 @@ An interactive Formula 1 telemetry, historical analytics, strategy simulation, a
   7. `dnf_rate` — Historical reliability / non-finish rate
 - **Honest Out-of-Sample Walk-Forward Validation**: Reports Top-5 Overlap, Podium Overlap, MAE, and Spearman Rank Correlation (always training strictly on prior races).
 - **Past Race Backtest Simulator** & **Feature Importance** breakdown.
+
+![XGBoost Race Predictor — Walk-Forward Validation & Past Race Backtest](docs/screenshots/ml_predictor_backtest.jpg)
 
 ### 7. F1 Arcade (`Arcade`)
 - **Lights Out!**: Reaction-time start-lights game with keyboard (`Space`) and click support.
