@@ -71,22 +71,22 @@ CANCELLED_RACES = {
 }
 
 THEMES = {
-    ":material/light_mode: Race Day": {
-        "bg": "#F8F9FB",
-        "card_bg": "#FFFFFF",
-        "input_bg": "#FFFFFF",
-        "row_alt": "#F1F3F7",
-        "text": "#111318",
-        "accent": "#E10600",
-        "accent_soft": "rgba(225, 6, 0, 0.09)",
-        "accent2": "#15151E",
-        "muted": "#5E6573",
-        "border": "#E1E5EE",
-        "grid_dot": "rgba(17, 19, 24, 0.055)",
-        "glow_a": "rgba(225, 6, 0, 0.07)",
-        "glow_b": "rgba(54, 113, 198, 0.055)",
-        "shadow": "0 4px 18px rgba(17, 19, 24, 0.05)",
-        "is_dark": False,
+    ":material/contrast: Carbon": {
+        "bg": "#0D0D0F",
+        "card_bg": "#16161A",
+        "input_bg": "#1B1B21",
+        "row_alt": "#1D1D23",
+        "text": "#F2F2F5",
+        "accent": "#FF1E00",
+        "accent_soft": "rgba(255, 30, 0, 0.14)",
+        "accent2": "#C9C9C9",
+        "muted": "#8F8F9A",
+        "border": "#2B2B34",
+        "grid_dot": "rgba(255, 255, 255, 0.045)",
+        "glow_a": "rgba(255, 30, 0, 0.10)",
+        "glow_b": "rgba(255, 255, 255, 0.04)",
+        "shadow": "0 6px 24px rgba(0, 0, 0, 0.44)",
+        "is_dark": True,
     },
     ":material/dark_mode: Midnight": {
         "bg": "#0B0F17",
@@ -105,22 +105,22 @@ THEMES = {
         "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
         "is_dark": True,
     },
-    ":material/contrast: Carbon": {
-        "bg": "#0D0D0F",
-        "card_bg": "#16161A",
-        "input_bg": "#1B1B21",
-        "row_alt": "#1D1D23",
-        "text": "#F2F2F5",
-        "accent": "#FF1E00",
-        "accent_soft": "rgba(255, 30, 0, 0.14)",
-        "accent2": "#C9C9C9",
-        "muted": "#8F8F9A",
-        "border": "#2B2B34",
-        "grid_dot": "rgba(255, 255, 255, 0.045)",
-        "glow_a": "rgba(255, 30, 0, 0.10)",
-        "glow_b": "rgba(255, 255, 255, 0.04)",
-        "shadow": "0 6px 24px rgba(0, 0, 0, 0.44)",
-        "is_dark": True,
+    ":material/light_mode: Race Day": {
+        "bg": "#F8F9FB",
+        "card_bg": "#FFFFFF",
+        "input_bg": "#FFFFFF",
+        "row_alt": "#F1F3F7",
+        "text": "#111318",
+        "accent": "#E10600",
+        "accent_soft": "rgba(225, 6, 0, 0.09)",
+        "accent2": "#15151E",
+        "muted": "#5E6573",
+        "border": "#E1E5EE",
+        "grid_dot": "rgba(17, 19, 24, 0.055)",
+        "glow_a": "rgba(225, 6, 0, 0.07)",
+        "glow_b": "rgba(54, 113, 198, 0.055)",
+        "shadow": "0 4px 18px rgba(17, 19, 24, 0.05)",
+        "is_dark": False,
     },
 }
 
@@ -297,8 +297,13 @@ theme = THEMES[theme_name]
 def _auto_animated_plotly(fig, *args, **kwargs):
     h = fig.layout.height or 420
     components.html(
-        charts.build_animated_plotly_html(fig, bg_color=theme["bg"], text_color=theme["text"]),
-        height=h + 16,
+        charts.build_animated_plotly_html(
+            fig,
+            bg_color=theme["bg"],
+            text_color=theme["text"],
+            border_color=theme["border"],
+        ),
+        height=h + 12,
     )
 
 
@@ -339,6 +344,11 @@ st.markdown(
         border-bottom: 1px solid {theme['border']} !important;
         backdrop-filter: blur(10px);
         z-index: 3 !important;
+    }}
+    [data-testid="stAppDeployButton"],
+    [data-testid="stHeaderActionElements"],
+    .stApp h1 a, .stApp h2 a, .stApp h3 a, .stApp h4 a, .stApp h5 a {{
+        display: none !important;
     }}
     .block-container {{
         padding-top: 4.1rem !important;
@@ -530,7 +540,7 @@ st.markdown(
     }}
     [data-testid="stTabs"] [role="tablist"],
     [data-testid="stTabs"] [data-baseweb="tab-list"] {{
-        gap: 8px !important;
+        gap: 5px !important;
         border-bottom: 1px solid {theme['border']} !important;
         box-shadow: none !important;
         padding: 2px 0 10px 0 !important;
@@ -539,14 +549,14 @@ st.markdown(
     [data-testid="stTabs"] [role="tab"],
     [data-testid="stTab"],
     [data-testid="stTabs"] button[data-baseweb="tab"] {{
-        background: {theme['row_alt']} !important;
+        background: {theme['card_bg']} !important;
         color: {theme['muted']} !important;
-        padding: 7px 14px !important;
+        padding: 6px 9px !important;
         margin: 0 !important;
         height: auto !important;
-        min-height: 36px !important;
+        min-height: 34px !important;
         font-weight: 600 !important;
-        font-size: 0.88rem !important;
+        font-size: 0.82rem !important;
         border-radius: 9px !important;
         border: 1px solid {theme['border']} !important;
         cursor: pointer !important;
@@ -557,17 +567,18 @@ st.markdown(
     [data-testid="stTabs"] button[data-baseweb="tab"] p {{
         display: inline-flex !important;
         align-items: center !important;
-        gap: 6px !important;
+        gap: 5px !important;
         margin: 0 !important;
         color: inherit !important;
+        white-space: nowrap !important;
     }}
     [data-testid="stTabs"] [role="tab"]:hover,
     [data-testid="stTab"]:hover,
     [data-testid="stTab"][data-hovered="true"],
     [data-testid="stTabs"] button[data-baseweb="tab"]:hover {{
         color: {theme['text']} !important;
-        background: {theme['card_bg']} !important;
-        border-color: {theme['muted']} !important;
+        background: {theme['row_alt']} !important;
+        border-color: {theme['border']} !important;
     }}
     [data-testid="stTabs"] [role="tab"]:active,
     [data-testid="stTab"]:active,
@@ -580,7 +591,7 @@ st.markdown(
     [data-testid="stTab"][data-selected="true"],
     [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {{
         color: {theme['accent']} !important;
-        background: {theme['accent_soft']} !important;
+        background: linear-gradient({theme['accent_soft']}, {theme['accent_soft']}), {theme['card_bg']} !important;
         border-color: {theme['accent']} !important;
         box-shadow: 0 0 12px {theme['accent_soft']} !important;
     }}
@@ -780,6 +791,26 @@ st.markdown(
     .stButton > button:active,
     .stDownloadButton > button:active {{
         transform: scale(0.97) !important;
+    }}
+    .stButton > button[kind="primary"],
+    .stButton > button[data-testid="stBaseButton-primary"] {{
+        background-color: {theme['accent']} !important;
+        border-color: {theme['accent']} !important;
+        color: {'#0B1120' if theme['accent'] == '#38BDF8' else '#FFFFFF'} !important;
+        font-weight: 700 !important;
+        box-shadow: 0 4px 14px {theme['accent_soft']} !important;
+    }}
+    .stButton > button[kind="primary"] *,
+    .stButton > button[data-testid="stBaseButton-primary"] * {{
+        color: {'#0B1120' if theme['accent'] == '#38BDF8' else '#FFFFFF'} !important;
+    }}
+    .stButton > button[kind="primary"]:hover,
+    .stButton > button[data-testid="stBaseButton-primary"]:hover {{
+        filter: brightness(1.08);
+        background-color: {theme['accent']} !important;
+        border-color: {theme['accent']} !important;
+        color: {'#0B1120' if theme['accent'] == '#38BDF8' else '#FFFFFF'} !important;
+        box-shadow: 0 6px 18px {theme['accent_soft']} !important;
     }}
 
     /* Alerts & Info Banners */
@@ -1311,7 +1342,7 @@ st.markdown(
     <div class="hero">
         <div>
             <div class="hero-title"><span>F1</span> Historical Stats Analyzer</div>
-            <div class="hero-sub">Jolpica-F1 &amp; OpenF1 Data · Interactive 2D/3D Telemetry · Strategy Simulator · XGBoost Predictor</div>
+            <div class="hero-sub">Jolpica-F1 &amp; OpenF1 · 2D/3D Telemetry · Strategy Simulator · XGBoost Predictor</div>
         </div>
         <div class="hero-badge"><span class="live-dot"></span> TELEMETRY READY</div>
     </div>
@@ -1575,6 +1606,7 @@ with tab_compare:
                         margin=dict(l=56, r=20, t=52, b=45),
                     )
                     st.plotly_chart(fig_cum, use_container_width=True)
+                    st.caption("Grand Prix race points per round — driver summary cards above also include Sprint points.")
                 else:
                     pos_data = get_season_positions(season)
                     fig_pos = go.Figure()
@@ -2057,6 +2089,7 @@ with tab_career:
                             charts.build_h2h_tape_html(d1_card, d2_card, tape_rows, theme),
                             height=468,
                         )
+                        st.caption("Note: F1 championship points scales evolved across eras (e.g., 9–10 pts/win pre-2010 vs. 25 pts + Sprints today).")
 
                         tc1, tc2 = st.columns(2)
                         with tc1:
@@ -2136,7 +2169,7 @@ with tab_trackmap:
                         minutes = int(fastest["lap_duration"] // 60)
                         seconds = fastest["lap_duration"] % 60
 
-                        opt_c1, opt_c2, opt_c3, opt_c4 = st.columns([2.1, 1.2, 1.15, 0.95])
+                        opt_c1, opt_c2, opt_c3, opt_c4 = st.columns([2.1, 1.2, 1.15, 0.95], vertical_alignment="bottom")
                         with opt_c1:
                             ghost_map = {
                                 f"{d.get('name_acronym', k)} — {openf1_api._format_driver_name(d.get('full_name'), str(k))}": k
@@ -2157,10 +2190,8 @@ with tab_trackmap:
                             )
                             speed_mult = float(speed_label.split("x")[0])
                         with opt_c3:
-                            st.write("")
                             show_heatmap = st.toggle("Speed Heatmap", value=True, key="map_heatmap_toggle")
                         with opt_c4:
-                            st.write("")
                             show_3d = st.toggle("3D View", value=True, key="map_3d_toggle")
 
                         d1_name = openf1_api._format_driver_name(d_info.get("full_name"), str(d_num1))
@@ -2240,7 +2271,7 @@ with tab_trackmap:
                                 replay_html = charts.build_track_replay_html(
                                     d1_payload, theme, d2=d2_payload, show_heatmap=show_heatmap, speed_mult=speed_mult
                                 )
-                            components.html(replay_html, height=590)
+                            components.html(replay_html, height=500)
                         else:
                             st.info(
                                 f"OpenF1 does not have GPS track location data for **{map_year} {m_name} ({s_name})**. "
@@ -3115,7 +3146,7 @@ with tab_arcade:
         if st.session_state.quiz_round is None:
             with q4:
                 st.write("")
-                if st.button("Start Game", icon=":material/play_arrow:", key="start_circuit_btn", use_container_width=True):
+                if st.button("Start Game", icon=":material/play_arrow:", type="primary", key="start_circuit_btn", use_container_width=True):
                     with st.spinner("Loading circuit silhouette..."):
                         load_new_circuit()
                     st.rerun()
@@ -3176,7 +3207,7 @@ with tab_arcade:
             if not st.session_state.quiz_answered:
                 cb1, cb2 = st.columns([1.4, 1])
                 with cb1:
-                    if st.button("Submit Guess", icon=":material/check:", key="quiz_submit", use_container_width=True):
+                    if st.button("Submit Guess", icon=":material/check:", type="primary", key="quiz_submit", use_container_width=True):
                         st.session_state.quiz_answered = True
                         if choice == qr["answer"]:
                             st.session_state.quiz_is_correct = True
@@ -3197,7 +3228,7 @@ with tab_arcade:
                 res_col, btn_col = st.columns([3, 1])
                 if st.session_state.quiz_is_correct:
                     res_col.success(f"Correct — it's the **{qr['answer']}** ({qr['year']}).")
-                    if btn_col.button("Next", icon=":material/arrow_forward:", key="quiz_next_btn", use_container_width=True):
+                    if btn_col.button("Next", icon=":material/arrow_forward:", type="primary", key="quiz_next_btn", use_container_width=True):
                         with st.spinner("Loading next circuit..."):
                             load_new_circuit()
                         st.rerun()
@@ -3283,7 +3314,7 @@ with tab_arcade:
         if not st.session_state.drv_quiz_answered:
             db1, db2 = st.columns([1.4, 1])
             with db1:
-                if st.button("Submit Guess", icon=":material/check:", key="drv_quiz_submit", use_container_width=True):
+                if st.button("Submit Guess", icon=":material/check:", type="primary", key="drv_quiz_submit", use_container_width=True):
                     st.session_state.drv_quiz_answered = True
                     if drv_choice == drv["name"]:
                         st.session_state.drv_quiz_correct = True
@@ -3330,7 +3361,7 @@ with tab_arcade:
             rc1, rc2 = st.columns([3, 1])
             if st.session_state.drv_quiz_correct:
                 rc1.success(verdict_txt)
-                if rc2.button("Next Driver", icon=":material/arrow_forward:", key="drv_quiz_next", use_container_width=True):
+                if rc2.button("Next Driver", icon=":material/arrow_forward:", type="primary", key="drv_quiz_next", use_container_width=True):
                     load_new_mystery_driver()
                     st.rerun()
             else:

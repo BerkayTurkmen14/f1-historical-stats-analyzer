@@ -91,10 +91,19 @@ def get_session_drivers(session_key="latest") -> dict[int, dict]:
     return {d["driver_number"]: d for d in drivers}
 
 
+# Official face-cropped F1 studio portraits for drivers whose OpenF1 headshot_url
+# is missing, returns the gray silhouette fallback, or uses a zoomed-out torso crop.
+_HEADSHOT_OVERRIDES: dict[str, str] = {
+    "LEC": "https://media.formula1.com/image/upload/c_fill,w_280,h_280,g_face/q_auto/v1740000001/common/f1/2026/ferrari/chalec01/2026ferrarichalec01right.webp",
+    "LIN": "https://media.formula1.com/image/upload/c_fill,w_280,h_280,g_face/q_auto/v1740000001/common/f1/2026/racingbulls/arvlin01/2026racingbullsarvlin01right.webp",
+    "TSU": "https://media.formula1.com/image/upload/c_fill,w_280,h_280,g_face/q_auto/v1740000001/common/f1/2025/racingbulls/yuktsu01/2025racingbullsyuktsu01right.webp",
+}
+
+
 def _backfill_missing_drivers(drivers: dict[int, dict], needed_nums: set[int]) -> dict[int, dict]:
     """
     Fills in metadata for drivers who scored points earlier in the season
-    but didn't participate in the latest session (so they don't appear as 'Unknown').
+    but didn't participate in the latest session (so they don't appear as 'Driver #N').
     """
     missing = {n for n in needed_nums if n not in drivers or not drivers[n].get("headshot_url")}
     if not missing:
@@ -102,35 +111,55 @@ def _backfill_missing_drivers(drivers: dict[int, dict], needed_nums: set[int]) -
 
     latest = get_latest_session()
     year = latest.get("year") if latest else None
-    if not year:
-        return drivers
-
-    try:
-        sessions = _get("sessions", {"year": year, "session_name": "Race"})
-    except Exception:
-        return drivers
-
-    # Scan a few earlier races (from recent to start of season) until missing drivers are resolved
-    checked = 0
-    for sess in reversed(sessions[:-1]):
-        if not missing or checked >= 5:
-            break
-        checked += 1
+    if year:
         try:
-            prev_drivers = get_session_drivers(sess["session_key"])
+            sessions = _get("sessions", {"year": year, "session_name": "Race"})
         except Exception:
+            sessions = []
+
+        # Scan a few earlier races (from recent to start of season) until missing drivers are resolved
+        checked = 0
+        for sess in reversed(sessions[:-1]):
+            if not missing or checked >= 5:
+                break
+            checked += 1
+            try:
+                prev_drivers = get_session_drivers(sess["session_key"])
+            except Exception:
+                continue
+            for num in list(missing):
+                if num in prev_drivers:
+                    info = prev_drivers[num]
+                    if num not in drivers:
+                        drivers[num] = info
+                    else:
+                        merged_info = dict(info)
+                        merged_info.update({k: v for k, v in drivers[num].items() if v})
+                        drivers[num] = merged_info
+                    if drivers[num].get("headshot_url") and drivers[num].get("team_name"):
+                        missing.discard(num)
+
+    # Direct OpenF1 lookup for any driver number still missing (e.g. replaced earlier in the season)
+    for num in list(missing):
+        if num in drivers and drivers[num].get("full_name"):
             continue
-        for num in list(missing):
-            if num in prev_drivers:
-                info = prev_drivers[num]
-                if num not in drivers:
-                    drivers[num] = info
-                else:
-                    merged_info = dict(info)
-                    merged_info.update({k: v for k, v in drivers[num].items() if v})
-                    drivers[num] = merged_info
-                if drivers[num].get("headshot_url") and drivers[num].get("team_name"):
-                    missing.discard(num)
+        try:
+            records = _get("drivers", {"driver_number": num})
+        except Exception:
+            records = []
+        if not records:
+            continue
+        best = next(
+            (r for r in reversed(records) if r.get("full_name") and r.get("headshot_url")),
+            next((r for r in reversed(records) if r.get("full_name")), records[-1]),
+        )
+        if num not in drivers:
+            drivers[num] = best
+        else:
+            merged_info = dict(best)
+            merged_info.update({k: v for k, v in drivers[num].items() if v})
+            drivers[num] = merged_info
+
     return drivers
 
 
@@ -151,6 +180,8 @@ def get_current_driver_standings(session_key="latest") -> list[dict]:
     for s in standings:
         num = s["driver_number"]
         driver_info = drivers.get(num, {})
+        code = driver_info.get("name_acronym") or f"#{num}"
+        headshot = _HEADSHOT_OVERRIDES.get(code) or _upgrade_headshot_url(driver_info.get("headshot_url"))
         merged.append(
             {
                 "position": s["position_current"],
@@ -159,8 +190,8 @@ def get_current_driver_standings(session_key="latest") -> list[dict]:
                 "name": _format_driver_name(driver_info.get("full_name"), f"Driver #{num}"),
                 "team": driver_info.get("team_name") or "—",
                 "team_colour": driver_info.get("team_colour"),
-                "code": driver_info.get("name_acronym") or f"#{num}",
-                "headshot_url": _upgrade_headshot_url(driver_info.get("headshot_url")),
+                "code": code,
+                "headshot_url": headshot,
             }
         )
 
@@ -269,7 +300,8 @@ def get_driver_meta_for_year(year: int) -> dict[str, dict]:
             if drivers:
                 return {
                     d["name_acronym"]: {
-                        "headshot_url": _upgrade_headshot_url(d.get("headshot_url")),
+                        "headshot_url": _HEADSHOT_OVERRIDES.get(d["name_acronym"])
+                        or _upgrade_headshot_url(d.get("headshot_url")),
                         "team_colour": d.get("team_colour"),
                         "team_name": d.get("team_name"),
                     }

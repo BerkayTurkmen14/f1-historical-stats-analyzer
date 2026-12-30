@@ -1022,7 +1022,7 @@ def build_constructor_share_plotly(standings: list[dict], theme: dict, season: i
 
     total_pts = sum(points) or 1.0
     slice_text = [
-        f"{(p / total_pts) * 100:.1f}%" if (p / total_pts) * 100 >= 3.5 else ""
+        f"{(p / total_pts) * 100:.1f}%" if (p / total_pts) * 100 >= 4.5 else ""
         for p in points
     ]
     fig = go.Figure(
@@ -1032,6 +1032,7 @@ def build_constructor_share_plotly(standings: list[dict], theme: dict, season: i
             hole=0.56,
             marker=dict(colors=colors, line=dict(color=theme["bg"], width=2)),
             text=slice_text,
+            texttemplate="%{text}",
             textinfo="text",
             textposition="inside",
             insidetextorientation="horizontal",
@@ -1866,8 +1867,8 @@ def build_track_dominance_plotly(trace_xy: list[dict], traces: list[dict], theme
             xanchor="left",
             font=dict(color=theme["text"], size=16),
         ),
-        height=450,
-        margin=dict(l=15, r=15, t=78, b=15),
+        height=370,
+        margin=dict(l=12, r=12, t=66, b=12),
         paper_bgcolor=theme["bg"],
         plot_bgcolor=theme["bg"],
         font=dict(color=theme["text"], family="Inter, -apple-system, BlinkMacSystemFont, sans-serif"),
@@ -2002,7 +2003,7 @@ def build_backtest_scatter_plotly(rows: list[dict], race_title: str, theme: dict
         meta={"skipAnim": True},
     )
     fig.update_xaxes(range=[0.2, max_p + 1.0], dtick=2, autorange=False)
-    fig.update_yaxes(range=[0.2, max_p + 2.2], dtick=2, autorange=False)
+    fig.update_yaxes(range=[0.2, max_p + 1.1], dtick=2, autorange=False)
     return fig
 
 def build_track_replay_plotly(
@@ -2415,7 +2416,7 @@ def build_track_replay_html(
     flex-direction: column;
     gap: 8px;
     padding: 4px;
-    height: 575px;
+    height: 485px;
   }}
   .hud-grid {{
     display: flex;
@@ -2869,6 +2870,7 @@ def build_animated_plotly_html(
     bg_color: str = "#0E1117",
     text_color: str = "#E6EDF3",
     duration_ms: int = 750,
+    border_color: str = "",
 ) -> str:
     """
     Tüm Plotly grafiklerini (bar, line, radar) 60 FPS animasyonla açar:
@@ -2898,6 +2900,11 @@ def build_animated_plotly_html(
 
     fig_json = json.dumps(fig_dict)
     height = fig.layout.height or 420
+    frame_css = (
+        f"border: 1px solid {border_color}; border-radius: 12px; overflow: hidden; box-sizing: border-box;"
+        if border_color
+        else ""
+    )
 
     return f"""
 <!DOCTYPE html>
@@ -2909,12 +2916,14 @@ def build_animated_plotly_html(
   html, body {{
     margin: 0;
     padding: 0;
-    background: {bg_color};
+    background: transparent;
     overflow: hidden;
   }}
   #chart {{
     width: 100%;
     height: {height}px;
+    background: {bg_color};
+    {frame_css}
   }}
 </style>
 </head>
@@ -3253,7 +3262,7 @@ def build_track_replay_3d_html(
     flex-direction: column;
     gap: 8px;
     padding: 4px;
-    height: 575px;
+    height: 485px;
   }}
   .hud-grid {{
     display: flex;
@@ -3826,7 +3835,7 @@ def build_ambient_cursor_html(
 
   pWin.__f1AmbientCfg = CFG;
 
-  const ENGINE_VER = 3;
+  const ENGINE_VER = 4;
   if (pWin.__f1AmbientEngineVer !== ENGINE_VER) {{
     const oldScript = pDoc.getElementById("f1-ambient-engine-script");
     if (oldScript) oldScript.remove();
@@ -3841,7 +3850,7 @@ def build_ambient_cursor_html(
       if (window.__f1AmbientRafId) {{
         window.cancelAnimationFrame(window.__f1AmbientRafId);
       }}
-      window.__f1AmbientEngineVer = 3;
+      window.__f1AmbientEngineVer = 4;
 
       const ORB_ID = "f1-ambient-spotlight-orb";
       const CANVAS_ID = "f1-ambient-canvas";
@@ -4036,9 +4045,9 @@ def build_ambient_cursor_html(
       function drawDotMatrix(ctx, accent, isDark, ts) {{
         const spacing = 17;
         const radius = 190;
-        const baseR = 0.95;
+        const baseR = 0.9;
         const baseRgb = isDark ? "226,232,240" : "15,23,42";
-        const baseAlpha = isDark ? 0.105 : 0.09;
+        const baseAlpha = isDark ? 0.08 : 0.07;
         const pulse = 0.5 + 0.5 * Math.sin(ts * 0.0022);
         const hasRipples = ripples.length > 0;
 
@@ -4104,8 +4113,8 @@ def build_ambient_cursor_html(
           const px = activeDots[i];
           const py = activeDots[i + 1];
           const energy = activeDots[i + 2];
-          const dotR = baseR + energy * (1.75 + pulse * 0.25);
-          const a = Math.min(0.92, baseAlpha + energy * (isDark ? 0.76 : 0.64));
+          const dotR = baseR + energy * (1.65 + pulse * 0.22);
+          const a = Math.min(0.84, baseAlpha + energy * (isDark ? 0.66 : 0.54));
           ctx.fillStyle = "rgba(" + accent.r + "," + accent.g + "," + accent.b + "," + a.toFixed(3) + ")";
           ctx.beginPath();
           ctx.arc(px, py, dotR, 0, Math.PI * 2);
