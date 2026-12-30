@@ -294,9 +294,17 @@ with st.sidebar:
 theme = THEMES[theme_name]
 
 
+def _render_html(html: str, height: int) -> None:
+    """Renders trusted local HTML via st.iframe (Streamlit >= 1.56) with legacy fallback."""
+    if hasattr(st, "iframe"):
+        st.iframe(html, height=max(1, int(height)))
+    else:
+        components.html(html, height=height)
+
+
 def _auto_animated_plotly(fig, *args, **kwargs):
     h = fig.layout.height or 420
-    components.html(
+    _render_html(
         charts.build_animated_plotly_html(
             fig,
             bg_color=theme["bg"],
@@ -349,6 +357,14 @@ st.markdown(
     [data-testid="stHeaderActionElements"],
     .stApp h1 a, .stApp h2 a, .stApp h3 a, .stApp h4 a, .stApp h5 a {{
         display: none !important;
+    }}
+    [data-testid="stElementContainer"]:has(iframe[height="1"]),
+    [data-testid="stElementContainer"]:has(iframe[style*="height: 1px"]) {{
+        height: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
     }}
     .block-container {{
         padding-top: 4.1rem !important;
@@ -720,6 +736,9 @@ st.markdown(
     [data-baseweb="tag"] svg {{
         fill: {theme['accent']} !important;
     }}
+    [data-testid="stMultiSelect"] [data-baseweb="tag"] span {{
+        max-width: 260px !important;
+    }}
 
     /* Radio Buttons (Streamlit 1.60 React Aria exact circle selectors) */
     [data-testid="stRadioOption"] > div > div > div:first-child {{
@@ -764,7 +783,7 @@ st.markdown(
         color: {theme['text']} !important;
         font-family: 'JetBrains Mono', 'Inter', monospace !important;
         font-weight: 700 !important;
-        font-size: 1.55rem !important;
+        font-size: clamp(1.15rem, 1.55vw, 1.55rem) !important;
     }}
     [data-testid="stMetricDelta"] {{
         font-weight: 600 !important;
@@ -1349,13 +1368,13 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-components.html(
+_render_html(
     charts.build_ambient_cursor_html(
         theme["accent"],
         theme["is_dark"],
         mode=BG_FX_MODES[bg_fx_name],
     ),
-    height=0,
+    height=1,
 )
 
 
@@ -1554,7 +1573,7 @@ with tab_compare:
                                 tip="Grand Prix races where the driver recorded the overall fastest lap.",
                             ),
                         ]
-                        components.html(
+                        _render_html(
                             charts.build_season_duel_html(
                                 c1_code, d1_col, c2_code, d2_col,
                                 duel_rows, theme,
@@ -2085,7 +2104,7 @@ with tab_career:
                             "color": col2,
                             "initials": ini2,
                         }
-                        components.html(
+                        _render_html(
                             charts.build_h2h_tape_html(d1_card, d2_card, tape_rows, theme),
                             height=468,
                         )
@@ -2271,7 +2290,7 @@ with tab_trackmap:
                                 replay_html = charts.build_track_replay_html(
                                     d1_payload, theme, d2=d2_payload, show_heatmap=show_heatmap, speed_mult=speed_mult
                                 )
-                            components.html(replay_html, height=500)
+                            _render_html(replay_html, height=500)
                         else:
                             st.info(
                                 f"OpenF1 does not have GPS track location data for **{map_year} {m_name} ({s_name})**. "
@@ -3022,7 +3041,7 @@ with tab_arcade:
             }});
         </script>
         """
-        components.html(lights_html, height=365)
+        _render_html(lights_html, height=365)
 
     # --- GAME 2: Guess the Circuit (OpenF1 Silhouette Quiz · Multi-Season + Difficulty + Hint) ---
     with game_circuit:
